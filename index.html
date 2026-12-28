@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Keşif Rehberi — Tarihi ve Doğal Güzellikler</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Loading / Analysis Overlay -->
+    <div id="analyzing-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Fotoğraf analiz ediliyor">
+      <div class="overlay-card">
+        <div class="compass-spinner" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="56" height="56">
+            <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="10 6" />
+            <polygon points="32,12 39,32 32,27 25,32" fill="#C86D3B" />
+            <polygon points="32,52 39,32 32,37 25,32" fill="#1F4E46" />
+          </svg>
+        </div>
+        <h2>Fotoğraf Otomatik Analiz Ediliyor</h2>
+        <p id="analyzing-status">Fotoğraf içeriği ve konum bilgileri inceleniyor, lütfen bekleyin...</p>
+      </div>
+    </div>
+
+    <!-- Custom Confirm / Share Modal -->
+    <div id="modal-backdrop" class="overlay hidden" role="dialog" aria-modal="true">
+      <div class="overlay-card modal-card">
+        <h2 id="modal-title">Onay</h2>
+        <p id="modal-message"></p>
+        <div id="modal-extra" class="modal-extra hidden"></div>
+        <div id="modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <!-- ===================== AUTH: WELCOME SCREEN ===================== -->
+    <section id="view-welcome" class="auth-screen hidden">
+      <div class="auth-hero">
+        <div id="welcome-back-row" class="welcome-back-row hidden">
+          <button id="btn-welcome-back" type="button" class="btn-back">
+            <span aria-hidden="true">←</span> Geri
+          </button>
+        </div>
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 80 80" width="68" height="68">
+            <circle cx="40" cy="40" r="36" fill="#1F4E46" />
+            <circle cx="40" cy="40" r="29" fill="none" stroke="#FAF7F2" stroke-width="2" stroke-dasharray="5 4" opacity="0.5" />
+            <polygon points="40,14 48,40 40,34 32,40" fill="#F2B880" />
+            <polygon points="40,66 48,40 40,46 32,40" fill="#FAF7F2" />
+            <circle cx="40" cy="40" r="4" fill="#C86D3B" />
+          </svg>
+        </div>
+        <h1>Keşif Rehberi</h1>
+        <p class="subtitle">
+          Tarihi yapıları ve doğal güzellikleri fotoğraflayın, hikayelerini anında öğrenin ve anılarınızı saklayın.
+        </p>
+
+        <div class="welcome-actions">
+          <button id="btn-go-register" type="button" class="btn btn-primary btn-xl">
+            <span class="btn-icon" aria-hidden="true">✨</span>
+            <span>Kayıt Ol</span>
+          </button>
+          <button id="btn-go-login" type="button" class="btn btn-secondary btn-xl">
+            <span class="btn-icon" aria-hidden="true">🔑</span>
+            <span>Giriş Yap</span>
+          </button>
+          <button id="btn-go-forgot" type="button" class="btn btn-outline btn-lg full-width">
+            <span class="btn-icon" aria-hidden="true">❓</span>
+            <span>Şifremi Unuttum</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== AUTH: LOGIN SCREEN ===================== -->
+    <section id="view-login" class="auth-screen hidden">
+      <div class="auth-card">
+        <button id="btn-login-back" type="button" class="btn-back">
+          <span aria-hidden="true">←</span> Geri
+        </button>
+
+        <h2>Giriş Yap</h2>
+        <p class="helper-text">Hesabınıza nasıl giriş yapmak istersiniz? Birini seçin:</p>
+
+        <div class="method-picker" role="group" aria-label="Giriş yöntemi seçin">
+          <button id="btn-login-pick-gmail" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📧</span>
+            <strong>Gmail</strong>
+          </button>
+          <button id="btn-login-pick-phone" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📱</span>
+            <strong>Telefon Numarası</strong>
+          </button>
+        </div>
+
+        <form id="form-login" class="auth-form hidden" novalidate>
+          <div class="field-group">
+            <label id="login-contact-label" for="login-contact-input">Gmail Adresiniz</label>
+            <input id="login-contact-input" type="email" autocomplete="username" required />
+          </div>
+
+          <div class="field-group">
+            <label for="login-password-input">Şifreniz</label>
+            <div class="password-wrap">
+              <input id="login-password-input" type="password" placeholder="Şifrenizi girin" autocomplete="current-password" required />
+              <button type="button" class="toggle-pw" data-target="login-password-input" aria-label="Şifreyi göster veya gizle">Göster</button>
+            </div>
+          </div>
+
+          <p id="login-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" class="btn btn-primary btn-lg full-width">Giriş Yap</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================== AUTH: REGISTER SCREEN ===================== -->
+    <section id="view-register" class="auth-screen hidden">
+      <div class="auth-card">
+        <button id="btn-register-back" type="button" class="btn-back">
+          <span aria-hidden="true">←</span> Geri
+        </button>
+
+        <h2>Kayıt Ol</h2>
+        <p class="helper-text">Kayıt olmak için bir yöntem seçin:</p>
+
+        <div class="method-picker" role="group" aria-label="Kayıt yöntemi seçin">
+          <button id="btn-reg-pick-phone" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📱</span>
+            <strong>Telefon No</strong>
+          </button>
+          <button id="btn-reg-pick-gmail" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📧</span>
+            <strong>Gmail</strong>
+          </button>
+        </div>
+
+        <form id="form-register" class="auth-form hidden" autocomplete="off" novalidate>
+          <div class="field-group">
+            <label for="reg-name-input">Hesap Adınız</label>
+            <input id="reg-name-input" type="text" placeholder="Hesap adınızı yazın" autocomplete="off" maxlength="40" />
+            <small class="field-hint">İstediğiniz adı yazabilirsiniz, ayarlardan her zaman değiştirebilirsiniz.</small>
+          </div>
+
+          <div class="field-group">
+            <label id="reg-contact-label" for="reg-contact-input">Telefon Numaranız</label>
+            <input id="reg-contact-input" type="tel" required />
+          </div>
+
+          <div class="field-group">
+            <label for="reg-password-input">Şifre</label>
+            <div class="password-wrap">
+              <input id="reg-password-input" type="password" placeholder="Şifrenizi belirleyin" autocomplete="new-password" required />
+              <button type="button" class="toggle-pw" data-target="reg-password-input" aria-label="Şifreyi göster veya gizle">Göster</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="reg-password-confirm">Şifre Tekrar</label>
+            <div class="password-wrap">
+              <input id="reg-password-confirm" type="password" placeholder="Şifrenizi tekrar girin" autocomplete="new-password" required />
+              <button type="button" class="toggle-pw" data-target="reg-password-confirm" aria-label="Şifre tekrarı göster veya gizle">Göster</button>
+            </div>
+          </div>
+
+          <div class="password-rule-banner" aria-live="polite">
+            <p class="rule-headline">ŞİFRENİZDE BÜYÜK HARF KÜÇÜK HARF VE ÖZEL İŞARET OLMALIDIR</p>
+            <ul class="rule-checklist">
+              <li id="rule-upper">Büyük harf (A-Z)</li>
+              <li id="rule-lower">Küçük harf (a-z)</li>
+              <li id="rule-special">Özel işaret (!, @, #, *, . vb.)</li>
+              <li id="rule-len">En az 6 karakter</li>
+              <li id="rule-match">Şifreler eşleşiyor</li>
+            </ul>
+          </div>
+
+          <p id="register-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" class="btn btn-primary btn-lg full-width">Kayıt Ol ve Başla</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================== AUTH: FORGOT PASSWORD SCREEN ===================== -->
+    <section id="view-forgot" class="auth-screen hidden">
+      <div class="auth-card">
+        <button id="btn-forgot-back" type="button" class="btn-back">
+          <span aria-hidden="true">←</span> Geri
+        </button>
+
+        <h2>Şifremi Unuttum</h2>
+        <p class="helper-text">Hesabınıza kayıtlı eski Gmail adresinizi veya telefon numaranızı seçin:</p>
+
+        <div class="method-picker" role="group" aria-label="Kurtarma yöntemi seçin">
+          <button id="btn-forgot-pick-gmail" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📧</span>
+            <strong>Gmail</strong>
+          </button>
+          <button id="btn-forgot-pick-phone" type="button" class="method-card">
+            <span class="method-emoji" aria-hidden="true">📱</span>
+            <strong>Telefon Numarası</strong>
+          </button>
+        </div>
+
+        <form id="form-forgot" class="auth-form hidden" novalidate>
+          <div class="field-group">
+            <label id="forgot-contact-label" for="forgot-contact-input">Gmail Adresiniz</label>
+            <input id="forgot-contact-input" type="email" required />
+          </div>
+
+          <p id="forgot-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" class="btn btn-primary btn-lg full-width">📩 Bağlantı Gönder</button>
+        </form>
+
+        <div id="forgot-message-box" class="inbox-sim-card hidden" role="region" aria-live="polite">
+          <div class="inbox-sim-header">
+            <span id="forgot-inbox-badge" class="inbox-badge"></span>
+            <span id="forgot-inbox-recipient" class="inbox-recipient"></span>
+          </div>
+          <p class="inbox-sim-text">
+            Keşif Rehberi şifre sıfırlama mesajınız geldi. Yeni şifre belirlemek için aşağıdaki bağlantıya tıklayın:
+          </p>
+          <a id="link-open-reset" href="#sifre-yenile" class="inbox-reset-link"></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== AUTH: RESET PASSWORD SCREEN ===================== -->
+    <section id="view-reset-password" class="auth-screen hidden">
+      <div class="auth-card">
+        <button id="btn-reset-back" type="button" class="btn-back">
+          <span aria-hidden="true">←</span> Geri
+        </button>
+
+        <h2>Yeni Şifre Belirle</h2>
+        <p id="reset-account-info" class="helper-text"></p>
+
+        <form id="form-reset-password" class="auth-form" novalidate>
+          <div class="field-group">
+            <label for="reset-password-input">Yeni Şifre</label>
+            <div class="password-wrap">
+              <input id="reset-password-input" type="password" placeholder="Yeni şifrenizi girin" autocomplete="new-password" required />
+              <button type="button" class="toggle-pw" data-target="reset-password-input" aria-label="Şifreyi göster veya gizle">Göster</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="reset-password-confirm">Şifre Tekrar</label>
+            <div class="password-wrap">
+              <input id="reset-password-confirm" type="password" placeholder="Yeni şifrenizi tekrar girin" autocomplete="new-password" required />
+              <button type="button" class="toggle-pw" data-target="reset-password-confirm" aria-label="Şifre tekrarı göster veya gizle">Göster</button>
+            </div>
+          </div>
+
+          <div class="password-rule-banner" aria-live="polite">
+            <p class="rule-headline">ŞİFRENİZDE BÜYÜK HARF KÜÇÜK HARF VE ÖZEL İŞARET OLMALIDIR</p>
+            <ul class="rule-checklist">
+              <li id="reset-rule-upper">Büyük harf (A-Z)</li>
+              <li id="reset-rule-lower">Küçük harf (a-z)</li>
+              <li id="reset-rule-special">Özel işaret (!, @, #, *, . vb.)</li>
+              <li id="reset-rule-len">En az 6 karakter</li>
+              <li id="reset-rule-match">Şifreler eşleşiyor</li>
+            </ul>
+          </div>
+
+          <p id="reset-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" class="btn btn-primary btn-lg full-width">✅ Onayla</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================== MAIN APP SHELL ===================== -->
+    <div id="main-shell" class="main-shell hidden">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <div class="topbar-logo" aria-hidden="true">🧭</div>
+          <div>
+            <span class="topbar-title">Keşif Rehberi</span>
+            <span id="topbar-username" class="topbar-user"></span>
+          </div>
+        </div>
+        <button id="btn-topbar-settings" type="button" class="btn-chip">
+          <span aria-hidden="true">⚙️</span>
+          <span>Ayarlar</span>
+        </button>
+      </header>
+
+      <main class="main-content">
+        <!-- HOME VIEW -->
+        <section id="view-home" class="page-view">
+          <div class="hero-card">
+            <div class="hero-badge">Otomatik Akıllı Rehber</div>
+            <h1 id="home-greeting">Merhaba!</h1>
+            <p class="hero-desc">
+              Karşınızdaki tarihi yapının veya doğal güzelliğin fotoğrafını çekin ya da galerinizden seçin. Uygulama yeri otomatik analiz edip bilgilerini sizin için saklar.
+            </p>
+
+            <div class="primary-actions-grid">
+              <button id="btn-open-camera" type="button" class="action-tile action-tile-primary">
+                <span class="tile-icon" aria-hidden="true">📷</span>
+                <span class="tile-title">Fotoğraf Çek</span>
+                <span class="tile-sub">Kamerayı aç ve otomatik tanı</span>
+              </button>
+
+              <button id="btn-pick-gallery" type="button" class="action-tile action-tile-secondary">
+                <span class="tile-icon" aria-hidden="true">🖼️</span>
+                <span class="tile-title">Galeriden Seç</span>
+                <span class="tile-sub">Telefonundaki bir fotoğrafı seç</span>
+              </button>
+            </div>
+            <input id="input-gallery-file" type="file" accept="image/*" class="sr-only" />
+            <input id="input-native-camera" type="file" accept="image/*" capture="environment" class="sr-only" />
+          </div>
+
+          <div class="quick-history-banner">
+            <div>
+              <h3>Gezdiğiniz Yerler</h3>
+              <p id="home-history-count">Henüz kaydedilmiş fotoğraf yok.</p>
+            </div>
+            <button id="btn-home-go-history" type="button" class="btn btn-outline">
+              📜 Geçmişi Aç
+            </button>
+          </div>
+        </section>
+
+        <!-- CAMERA VIEW -->
+        <section id="view-camera" class="page-view hidden">
+          <div class="view-header">
+            <button id="btn-camera-back" type="button" class="btn-back btn-back-strong">
+              <span aria-hidden="true">←</span> Geri
+            </button>
+            <h2>Kamerayla Çek</h2>
+          </div>
+
+          <div class="camera-stage">
+            <video id="camera-video" autoplay playsinline muted></video>
+            <div class="camera-guide-frame" aria-hidden="true">
+              <span>Tarihi yapı veya manzarayı çerçeveye alın</span>
+            </div>
+
+            <div id="camera-fallback-box" class="camera-fallback hidden">
+              <p id="camera-fallback-msg">Kameraya erişilemedi. Cihaz kamerasını veya galeriyi kullanabilirsiniz.</p>
+              <div class="fallback-buttons">
+                <button id="btn-camera-native-fallback" type="button" class="btn btn-primary btn-lg">
+                  📷 Cihaz Kamerasını Aç
+                </button>
+                <button id="btn-camera-gallery-fallback" type="button" class="btn btn-secondary btn-lg">
+                  🖼️ Galeriden Seç
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="camera-controls">
+            <button id="btn-camera-switch" type="button" class="btn btn-outline btn-lg">
+              🔄 Kamera Çevir
+            </button>
+            <button id="btn-camera-capture" type="button" class="btn-shutter" aria-label="Fotoğrafı çek">
+              <span class="shutter-inner"></span>
+              <span>Fotoğrafı Çek</span>
+            </button>
+            <button id="btn-camera-gallery" type="button" class="btn btn-outline btn-lg">
+              🖼️ Galeriden Seç
+            </button>
+          </div>
+        </section>
+
+        <!-- HISTORY VIEW ("Geçmiş") -->
+        <section id="view-history" class="page-view hidden">
+          <div class="view-header">
+            <button id="btn-history-back" type="button" class="btn-back">
+              <span aria-hidden="true">←</span> Geri
+            </button>
+            <h2>Geçmiş</h2>
+          </div>
+
+          <div class="search-panel">
+            <label for="history-search-input" class="search-label">
+              Gezdiğiniz yerin adını yazarak arayın:
+            </label>
+            <div class="search-input-wrap">
+              <span class="search-icon" aria-hidden="true">🔍</span>
+              <input
+                id="history-search-input"
+                type="search"
+                placeholder="Örn: Ayasofya, Kapadokya, Kıyı..."
+                autocomplete="off"
+              />
+              <button id="btn-clear-search" type="button" class="btn-clear hidden" aria-label="Aramayı temizle">✕</button>
+            </div>
+          </div>
+
+          <div id="history-grid" class="history-grid"></div>
+
+          <div id="history-empty" class="empty-state hidden">
+            <div class="empty-icon" aria-hidden="true">🗺️</div>
+            <h3 id="history-empty-title">Henüz kaydedilmiş yer yok</h3>
+            <p id="history-empty-desc">
+              Ana sayfadan “Fotoğraf Çek” veya “Galeriden Seç” tuşuna basarak ilk keşfinizi kaydedebilirsiniz.
+            </p>
+          </div>
+        </section>
+
+        <!-- PLACE DETAIL VIEW -->
+        <section id="view-detail" class="page-view hidden">
+          <div class="view-header">
+            <button id="btn-detail-back" type="button" class="btn-back btn-back-strong">
+              <span aria-hidden="true">←</span> Geri
+            </button>
+            <div class="speak-header-actions">
+              <button id="btn-detail-speed" type="button" class="btn btn-outline hidden" aria-expanded="false" aria-controls="detail-speed-panel">
+                ⚡ Hız: 1x
+              </button>
+              <button id="btn-detail-speak" type="button" class="btn btn-outline">
+                🔊 Bilgileri Sesli Oku
+              </button>
+            </div>
+          </div>
+
+          <div id="detail-speed-panel" class="speed-panel hidden" role="group" aria-label="Sesli okuma hızı">
+            <span class="speed-panel-label">Okuma Hızı:</span>
+            <div class="speed-options">
+              <button type="button" class="speed-btn" data-rate="0.25">0,25x</button>
+              <button type="button" class="speed-btn" data-rate="0.5">0,50x</button>
+              <button type="button" class="speed-btn" data-rate="0.75">0,75x</button>
+              <button type="button" class="speed-btn active" data-rate="1">1x</button>
+              <button type="button" class="speed-btn" data-rate="1.25">1,25x</button>
+              <button type="button" class="speed-btn" data-rate="1.5">1,50x</button>
+              <button type="button" class="speed-btn" data-rate="1.75">1,75x</button>
+              <button type="button" class="speed-btn" data-rate="2">2x</button>
+            </div>
+          </div>
+
+          <article class="detail-card">
+            <div class="detail-photo-wrap">
+              <img id="detail-photo" src="" alt="" />
+              <span id="detail-category" class="detail-badge"></span>
+            </div>
+
+            <div class="detail-body">
+              <h1 id="detail-title"></h1>
+              <p id="detail-meta" class="detail-meta"></p>
+
+              <div id="detail-confidence-box" class="confidence-box hidden" role="status">
+                <p id="detail-confidence-text"></p>
+                <p id="detail-location-check" class="location-check hidden"></p>
+                <div id="detail-candidates" class="candidate-chips hidden"></div>
+              </div>
+
+              <div id="detail-correction-box" class="correction-box">
+                <div class="correction-header">
+                  <strong>📍 Yanlış mı tanındı? Doğru yeri Vikipedi’den seçin:</strong>
+                </div>
+                <form id="form-detail-wiki-search" class="correction-search-row">
+                  <input
+                    id="detail-wiki-input"
+                    type="search"
+                    placeholder="Örn: Galata Kulesi, Selimiye Camii, Uzungöl..."
+                    autocomplete="off"
+                  />
+                  <button id="btn-detail-wiki-search" type="submit" class="btn btn-outline">
+                    🔍 Ara
+                  </button>
+                </form>
+                <div id="detail-wiki-results" class="wiki-results hidden"></div>
+              </div>
+
+              <div class="detail-mode-bar" role="group" aria-label="Bilgi anlatım uzunluğu">
+                <button id="btn-detail-mode-summary" type="button" class="btn btn-outline detail-mode-btn">
+                  📋 Bilgileri Özet Geç
+                </button>
+                <button id="btn-detail-mode-detailed" type="button" class="btn btn-outline detail-mode-btn">
+                  📚 Daha Detaylı Anlat
+                </button>
+              </div>
+
+              <p id="detail-summary" class="detail-summary"></p>
+
+              <div class="info-block">
+                <h3>🏛️ Tarihçe ve Özellikler</h3>
+                <p id="detail-history"></p>
+              </div>
+
+              <div id="detail-extended-block" class="info-block detail-extended-block hidden">
+                <h3>📚 Derinlemesine Rehber Anlatımı</h3>
+                <p id="detail-extended-text"></p>
+              </div>
+
+              <div class="info-block">
+                <h3>✨ Öne Çıkan Detaylar</h3>
+                <ul id="detail-highlights" class="highlights-list"></ul>
+              </div>
+
+              <div class="tips-grid">
+                <div class="tip-card">
+                  <strong>💡 Ziyaret İpucu</strong>
+                  <p id="detail-visit-tip"></p>
+                </div>
+                <div class="tip-card">
+                  <strong>🕒 En İyi Zaman</strong>
+                  <p id="detail-best-time"></p>
+                </div>
+              </div>
+
+              <div class="fun-fact-box">
+                <strong>🌿 Biliyor Muydunuz?</strong>
+                <p id="detail-fun-fact"></p>
+              </div>
+
+              <div class="detail-actions">
+                <button id="btn-detail-download" type="button" class="btn btn-secondary">
+                  ⬇️ Fotoğraf ve Bilgiyi İndir
+                </button>
+                <button id="btn-detail-share" type="button" class="btn btn-primary">
+                  📤 Paylaş
+                </button>
+                <button id="btn-detail-delete" type="button" class="btn btn-danger-outline">
+                  🗑️ Kaydı Sil
+                </button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <!-- SETTINGS VIEW ("Ayarlar") -->
+        <section id="view-settings" class="page-view hidden">
+          <div class="view-header">
+            <button id="btn-settings-back" type="button" class="btn-back">
+              <span aria-hidden="true">←</span> Geri
+            </button>
+            <h2>Ayarlar</h2>
+          </div>
+
+          <div class="settings-stack">
+            <!-- Hesap Değiştir -->
+            <div class="settings-card">
+              <h3>🔄 Hesap Değiştir</h3>
+              <p class="settings-desc">
+                Bu cihazda kayıtlı diğer hesaplara tek tuşla geçiş yapabilirsiniz.
+              </p>
+              <div id="settings-account-switcher" class="account-switcher-list"></div>
+              <button id="btn-settings-add-account" type="button" class="btn btn-outline btn-lg full-width">
+                ➕ Yeni Hesap Aç veya Başka Hesaba Gir
+              </button>
+            </div>
+
+            <!-- Hesap Kaydetme ve Ad Değiştirme -->
+            <form id="form-settings-account" class="settings-card" novalidate>
+              <h3>👤 Hesap Bilgileri ve Hesap Kaydetme</h3>
+              <p class="settings-desc">
+                Hesap adınızı istediğiniz gibi değiştirebilir, Gmail ve telefon numaranızı kaydedebilirsiniz.
+              </p>
+
+              <div class="field-group">
+                <label for="settings-name">Hesap Adı</label>
+                <input id="settings-name" type="text" maxlength="40" required />
+              </div>
+
+              <div class="field-group">
+                <label for="settings-gmail">Gmail Hesabı</label>
+                <input id="settings-gmail" type="email" placeholder="ornek@gmail.com" />
+              </div>
+
+              <div class="field-group">
+                <label for="settings-phone">Telefon Numarası</label>
+                <input id="settings-phone" type="tel" placeholder="05XX XXX XX XX" />
+              </div>
+
+              <p id="settings-error" class="form-error hidden" role="alert"></p>
+
+              <button type="submit" class="btn btn-primary btn-lg full-width">
+                💾 Hesap Bilgilerini Kaydet
+              </button>
+            </form>
+
+            <!-- Şifremi Değiştir -->
+            <form id="form-settings-password" class="settings-card" novalidate>
+              <h3>🔑 Şifremi Değiştir</h3>
+              <p class="settings-desc">
+                Mevcut şifrenizi girerek yeni bir şifre belirleyebilirsiniz.
+              </p>
+
+              <div class="field-group">
+                <label for="settings-old-password">Eski Şifre</label>
+                <div class="password-wrap">
+                  <input id="settings-old-password" type="password" placeholder="Mevcut şifreniz" autocomplete="current-password" required />
+                  <button type="button" class="toggle-pw" data-target="settings-old-password" aria-label="Eski şifreyi göster veya gizle">Göster</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="settings-new-password">Yeni Şifre</label>
+                <div class="password-wrap">
+                  <input id="settings-new-password" type="password" placeholder="Yeni şifreniz" autocomplete="new-password" required />
+                  <button type="button" class="toggle-pw" data-target="settings-new-password" aria-label="Yeni şifreyi göster veya gizle">Göster</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="settings-new-password-confirm">Şifre Tekrar</label>
+                <div class="password-wrap">
+                  <input id="settings-new-password-confirm" type="password" placeholder="Yeni şifrenizi tekrar girin" autocomplete="new-password" required />
+                  <button type="button" class="toggle-pw" data-target="settings-new-password-confirm" aria-label="Şifre tekrarı göster veya gizle">Göster</button>
+                </div>
+              </div>
+
+              <div class="password-rule-banner" aria-live="polite">
+                <p class="rule-headline">ŞİFRENİZDE BÜYÜK HARF KÜÇÜK HARF VE ÖZEL İŞARET OLMALIDIR</p>
+                <ul class="rule-checklist">
+                  <li id="pw-rule-upper">Büyük harf (A-Z)</li>
+                  <li id="pw-rule-lower">Küçük harf (a-z)</li>
+                  <li id="pw-rule-special">Özel işaret (!, @, #, *, . vb.)</li>
+                  <li id="pw-rule-len">En az 6 karakter</li>
+                  <li id="pw-rule-match">Şifreler eşleşiyor</li>
+                </ul>
+              </div>
+
+              <p id="settings-pw-error" class="form-error hidden" role="alert"></p>
+
+              <button type="submit" class="btn btn-primary btn-lg full-width">
+                🔒 Şifreyi Kaydet
+              </button>
+            </form>
+
+            <!-- Yapay Zekâ Görsel Analiz Ayarı (Opsiyonel) -->
+            <form id="form-settings-ai" class="settings-card" novalidate>
+              <h3>🤖 Gelişmiş Görsel Tanıma (Opsiyonel)</h3>
+              <p class="settings-desc">
+                Uygulama varsayılan olarak cihaz içi yapay zekâ ve GPS/Vikipedi ile çalışır. İsterseniz tüm dünya yapılarını daha hassas tanımak için ücretsiz Gemini API anahtarı ekleyebilirsiniz (yalnızca bu cihazda saklanır).
+              </p>
+              <div class="field-group">
+                <label for="settings-gemini-key">Gemini API Anahtarı (İsteğe Bağlı)</label>
+                <div class="password-wrap">
+                  <input id="settings-gemini-key" type="password" placeholder="AIza..." autocomplete="off" />
+                  <button type="button" class="toggle-pw" data-target="settings-gemini-key" aria-label="API anahtarını göster veya gizle">Göster</button>
+                </div>
+              </div>
+              <div class="settings-action-list">
+                <button type="submit" class="btn btn-primary btn-lg full-width">
+                  💾 API Anahtarını Kaydet
+                </button>
+                <button id="btn-settings-clear-ai" type="button" class="btn btn-outline btn-lg full-width">
+                  🧹 API Anahtarını Temizle
+                </button>
+              </div>
+            </form>
+
+            <!-- Fotoğraf ve Bilgileri İndir / Paylaş -->
+            <div id="settings-media-card" class="settings-card">
+              <h3>📦 Fotoğraflar ve Bilgiler</h3>
+              <p class="settings-desc">
+                Bu hesapta çektiğiniz veya eklediğiniz tüm fotoğrafları ve yer bilgilerini cihazınıza indirebilir ya da paylaşabilirsiniz.
+              </p>
+              <div class="settings-action-list">
+                <button id="btn-settings-download-all" type="button" class="btn btn-secondary btn-lg full-width">
+                  ⬇️ Fotoğraf ve Bilgileri İndir
+                </button>
+                <button id="btn-settings-share-all" type="button" class="btn btn-outline btn-lg full-width">
+                  📤 Fotoğraf ve Bilgileri Paylaş
+                </button>
+              </div>
+            </div>
+
+            <!-- Çıkış Yap ve Hesabı Sil -->
+            <div id="settings-danger-card" class="settings-card settings-danger-card">
+              <h3>🔐 Hesap İşlemleri</h3>
+              <div class="settings-action-list">
+                <button id="btn-settings-logout" type="button" class="btn btn-outline btn-lg full-width">
+                  🚪 Çıkış Yap
+                </button>
+                <button id="btn-settings-delete-account" type="button" class="btn btn-danger btn-lg full-width">
+                  ⚠️ Hesabı Sil
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Navigation Bar -->
+      <nav class="bottom-nav" aria-label="Ana menü">
+        <button id="nav-home" type="button" class="nav-item active" data-view="home">
+          <span class="nav-icon" aria-hidden="true">🏠</span>
+          <span class="nav-label">Ana Sayfa</span>
+        </button>
+        <button id="nav-history" type="button" class="nav-item" data-view="history">
+          <span class="nav-icon" aria-hidden="true">📜</span>
+          <span class="nav-label">Geçmiş</span>
+        </button>
+        <button id="nav-settings" type="button" class="nav-item" data-view="settings">
+          <span class="nav-icon" aria-hidden="true">⚙️</span>
+          <span class="nav-label">Ayarlar</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

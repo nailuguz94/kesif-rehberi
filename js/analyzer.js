@@ -1,0 +1,1975 @@
+import { extractExifFromFile } from './exif.js';
+import {
+  EXTRAS_VERSION,
+  blocksToText,
+  getExtraFactBlocks,
+  removeRepeated,
+  splitSentences
+} from './extras.js';
+
+const GEMINI_KEY_STORAGE = 'kesif_gemini_api_key';
+const TRANSFORMERS_CDN =
+  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
+const CLIP_MODEL_ID = 'Xenova/clip-vit-base-patch32';
+
+// Curated landmarks with rich visual prompts for CLIP + verified Turkish metadata
+const KNOWN_LANDMARKS = [
+  {
+    id: 'ayasofya',
+    wikiTitle: 'Ayasofya',
+    keywords: ['ayasofya', 'hagia sophia'],
+    visualPrompt:
+      'a photograph of Hagia Sophia in Istanbul, massive Byzantine central dome, terracotta and cream walls, four Ottoman minarets or vast domed interior with chandeliers and Islamic calligraphy medallions',
+    placeName: 'Ayasofya-i Kebir Cami-i Şerifi',
+    category: 'Tarihi Yapı ve Dünya Mirası',
+    locationLabel: 'Fatih, İstanbul',
+    shortSummary:
+      '537 yılında inşa edilen Ayasofya; dev kubbesi, Bizans mozaikleri ve Osmanlı hat sanatı eserleriyle dünyanın en önemli tarihi yapılarından biridir.',
+    visitTip: 'Sabah erken saatlerde gitmek hem ışığı yakalamak hem de kalabalık olmadan sakin gezmek için idealdir.',
+    bestTime: 'Sabah 09:00 - 10:30 arası',
+    funFact: 'Ana kubbesi yerden 55,6 metre yüksekliktedir ve inşa edildiği dönemde mühendislik harikası kabul edilmiştir.'
+  },
+  {
+    id: 'sultanahmet',
+    wikiTitle: 'Sultanahmet Camii',
+    keywords: ['sultanahmet', 'blue mosque'],
+    visualPrompt:
+      'a photograph of the Blue Mosque Sultanahmet Camii in Istanbul, cascading grey lead domes, six slender minarets, courtyard or blue Iznik tile interior',
+    placeName: 'Sultanahmet Camii',
+    category: 'Tarihi Cami ve Külliye',
+    locationLabel: 'Fatih, İstanbul',
+    shortSummary:
+      '1609–1616 yılları arasında Sedefkâr Mehmed Ağa tarafından inşa edilen Sultanahmet Camii, altı minaresi ve mavi İznik çinileriyle İstanbul’un simgelerindendir.',
+    visitTip: 'Namaz vakitleri dışında ziyaret etmeniz önerilir; avlu ve dış cephe fotoğrafı için Sultanahmet Meydanı harika açı sunar.',
+    bestTime: 'Sabah erken veya ikindi saatleri',
+    funFact: 'İç mekânı süsleyen 20 binden fazla el yapımı İznik çinisi nedeniyle yabancılar tarafından "Mavi Cami" olarak anılır.'
+  },
+  {
+    id: 'galata',
+    wikiTitle: 'Galata Kulesi',
+    keywords: ['galata'],
+    visualPrompt:
+      'a photograph of Galata Tower in Istanbul, tall cylindrical medieval stone tower with arched top windows and dark conical pointed roof',
+    placeName: 'Galata Kulesi',
+    category: 'Tarihi Kule ve Seyir Noktası',
+    locationLabel: 'Beyoğlu, İstanbul',
+    shortSummary:
+      '1348’de Cenevizliler tarafından taş olarak inşa edilen Galata Kulesi, 360 derecelik panoramik İstanbul manzarası sunar.',
+    visitTip: 'Gün batımından yaklaşık 45 dakika önce çıkarak hem gündüz ışığını hem de akşam aydınlanan İstanbul’u görebilirsiniz.',
+    bestTime: 'İlkbahar ve sonbahar gün batımı saatleri',
+    funFact: 'Kulenin alt katlarındaki taş duvar kalınlığı yaklaşık 3,75 metredir.'
+  },
+  {
+    id: 'kiz_kulesi',
+    wikiTitle: 'Kız Kulesi',
+    keywords: ['kiz kulesi', 'kız kulesi', 'maiden tower'],
+    visualPrompt:
+      'a photograph of Maiden Tower Kiz Kulesi, small white historic tower on a tiny rocky island in the middle of the Bosphorus sea in Istanbul',
+    placeName: 'Kız Kulesi',
+    category: 'Tarihi Ada Kulesi',
+    locationLabel: 'Üsküdar, İstanbul',
+    shortSummary:
+      'İstanbul Boğazı’nın Marmara’ya açılan noktasındaki küçük ada üzerinde yükselen Kız Kulesi, Antik Çağ’dan günümüze ulaşan simgesel bir yapıdır.',
+    visitTip: 'Üsküdar Salacak sahilinden özellikle gün batımında kulenin ve Tarihi Yarımada’nın silueti net biçimde izlenebilir.',
+    bestTime: 'Gün batımı saatleri',
+    funFact: 'Tarih boyunca gümrük istasyonu, savunma kalesi, karantina noktası ve deniz feneri olarak kullanılmıştır.'
+  },
+  {
+    id: 'topkapi',
+    wikiTitle: 'Topkapı Sarayı',
+    keywords: ['topkapi', 'topkapı'],
+    visualPrompt:
+      'a photograph of Topkapi Palace in Istanbul, Bab-us Selam twin pointed-roof stone gate towers, Ottoman palace courtyards and tiled pavilions',
+    placeName: 'Topkapı Sarayı',
+    category: 'Tarihi Saray ve Müze',
+    locationLabel: 'Fatih, İstanbul',
+    shortSummary:
+      '15. yüzyıldan 19. yüzyıla kadar Osmanlı İmparatorluğu’nun idare merkezi ve padişahların ikametgâhı olan tarihi saray kompleksi.',
+    visitTip: 'Saray alanı çok geniş olduğundan Harem bölümü dâhil en az 2–3 saat ayırmanız önerilir.',
+    bestTime: 'Sabah açılış saatleri (09:00)',
+    funFact: 'Sarayın mutfaklarında geçmişte binlerce kişiye aynı anda yemek pişirilebiliyordu.'
+  },
+  {
+    id: 'dolmabahce',
+    wikiTitle: 'Dolmabahçe Sarayı',
+    keywords: ['dolmabahce', 'dolmabahçe'],
+    visualPrompt:
+      'a photograph of Dolmabahce Palace in Istanbul, long ornate white neo-baroque Ottoman palace facade right along the Bosphorus waterfront or its ornate clock tower',
+    placeName: 'Dolmabahçe Sarayı',
+    category: 'Tarihi Saray ve Müze',
+    locationLabel: 'Beşiktaş, İstanbul',
+    shortSummary:
+      '1856 yılında tamamlanan Dolmabahçe Sarayı, Boğaz kıyısındaki görkemli cephesi, Kristal Merdivenleri ve Atatürk’ün son günlerini geçirdiği odasıyla ünlüdür.',
+    visitTip: 'Pazartesi günleri kapalı olabileceğinden ziyaret öncesi açık saatleri kontrol edin.',
+    bestTime: 'Hafta içi sabah saatleri',
+    funFact: 'Sarayın Muayede Salonu’nda yaklaşık 4,5 ton ağırlığında dev bir kristal avize yer alır.'
+  },
+  {
+    id: 'yerebatan',
+    wikiTitle: 'Yerebatan Sarnıcı',
+    keywords: ['yerebatan', 'basilica cistern'],
+    visualPrompt:
+      'a photograph of Basilica Cistern Yerebatan Sarnici underground dimly lit columns reflected in shallow water, warm amber lighting',
+    placeName: 'Yerebatan Sarnıcı',
+    category: 'Tarihi Yeraltı Sarnıcı',
+    locationLabel: 'Fatih, İstanbul',
+    shortSummary:
+      '532 yılında İmparator I. Justinianus tarafından yaptırılan Yerebatan Sarnıcı, 336 mermer sütunu ve Medusa başlarıyla ünlü Bizans su sarnıcıdır.',
+    visitTip: 'İçerisi loş olduğu için flaşsız gece/düşük ışık çekimi yapmanız atmosferi korur.',
+    bestTime: 'Öğle saatleri veya akşamüstü',
+    funFact: 'Sarnıç yaklaşık 80 bin ton su depolama kapasitesine sahip olacak şekilde inşa edilmiştir.'
+  },
+  {
+    id: 'suleymaniye',
+    wikiTitle: 'Süleymaniye Camii',
+    keywords: ['suleymaniye', 'süleymaniye'],
+    visualPrompt:
+      'a photograph of Suleymaniye Mosque in Istanbul, grand classical Ottoman mosque with four minarets on a hilltop overlooking the Golden Horn',
+    placeName: 'Süleymaniye Camii',
+    category: 'Tarihi Cami ve Külliye',
+    locationLabel: 'Fatih, İstanbul',
+    shortSummary:
+      'Mimar Sinan’ın "kalfalık eserim" dediği Süleymaniye Camii, Haliç’e bakan tepede yer alan Osmanlı klasik mimarisinin başyapıtıdır.',
+    visitTip: 'Caminin arka bahçe terasından Haliç ve Boğaz manzarasını izleyebilirsiniz.',
+    bestTime: 'Sabah veya gün batımına yakın',
+    funFact: 'Mimar Sinan, akustik ve is toplama amacıyla yapıda özel hava akımı ve devekuşu yumurtası detayları kullanmıştır.'
+  },
+  {
+    id: 'rumeli_hisari',
+    wikiTitle: 'Rumeli Hisarı',
+    keywords: ['rumeli hisari', 'rumeli hisarı'],
+    visualPrompt:
+      'a photograph of Rumeli Hisari fortress on a green slope beside the Bosphorus strait, medieval stone castle walls and cylindrical towers',
+    placeName: 'Rumeli Hisarı',
+    category: 'Tarihi Kale',
+    locationLabel: 'Sarıyer, İstanbul',
+    shortSummary:
+      '1452 yılında Fatih Sultan Mehmet tarafından İstanbul’un fethi hazırlıkları kapsamında Boğaz’ın en dar noktasına dört ay gibi kısa sürede yaptırılan kale.',
+    visitTip: 'Hisarın üst burçlarına çıkarken rahat tabanlı ayakkabı giymeniz faydalıdır.',
+    bestTime: 'İlkbahar ve sonbahar öğleden sonra',
+    funFact: 'Boğaz’ın karşısındaki Anadolu Hisarı ile birlikte deniz geçişlerini kontrol etmek için konumlandırılmıştır.'
+  },
+  {
+    id: 'bogazici_koprusu',
+    wikiTitle: '15 Temmuz Şehitler Köprüsü',
+    keywords: ['bogazici', 'boğaziçi', 'sehitler koprusu', 'bosphorus bridge'],
+    visualPrompt:
+      'a photograph of the Bosphorus suspension bridge in Istanbul connecting Europe and Asia across blue water with Ortakoy mosque or shoreline',
+    placeName: '15 Temmuz Şehitler Köprüsü (Boğaziçi Köprüsü)',
+    category: 'Tarihi / Simge Köprü',
+    locationLabel: 'İstanbul Boğazı',
+    shortSummary:
+      '1973 yılında açılan ve İstanbul’da Asya ile Avrupa kıtalarını birbirine bağlayan ilk asma köprüdür.',
+    visitTip: 'Ortaköy Meydanı veya Beylerbeyi sahilinden köprünün en güzel fotoğrafları çekilebilir.',
+    bestTime: 'Gün batımı ve akşam aydınlatma saatleri',
+    funFact: 'Açıldığı yıl Avrupa ve Asya’yı karayoluyla birleştiren ilk modern asma köprü olarak tarihe geçmiştir.'
+  },
+  {
+    id: 'anitkabir',
+    wikiTitle: 'Anıtkabir',
+    keywords: ['anitkabir', 'anıtkabir'],
+    visualPrompt:
+      'a photograph of Anitkabir Ataturk mausoleum in Ankara, monumental beige limestone rectangular building with tall square colonnade pillars and wide ceremonial plaza',
+    placeName: 'Anıtkabir',
+    category: 'Anıt Mezar ve Müze',
+    locationLabel: 'Çankaya, Ankara',
+    shortSummary:
+      'Türkiye Cumhuriyeti’nin kurucusu Mustafa Kemal Atatürk’ün ebedî istirahatgâhı olan Anıtkabir, Aslanlı Yol, Tören Meydanı ve Mozole bölümlerinden oluşur.',
+    visitTip: 'Mozole altındaki Atatürk ve Kurtuluş Savaşı Müzesi’ni gezmek için en az 1,5 saat ayırın.',
+    bestTime: 'Sabah saatleri',
+    funFact: 'Aslanlı Yol’daki taşlar ziyaretçilerin başını öne eğip saygıyla yürümesini sağlayacak şekilde aralıklı döşenmiştir.'
+  },
+  {
+    id: 'kapadokya',
+    wikiTitle: 'Kapadokya',
+    keywords: ['kapadokya', 'cappadocia', 'goreme', 'göreme', 'uchisar', 'uçhisar', 'peribaca'],
+    visualPrompt:
+      'a photograph of Cappadocia Turkey, volcanic tuff fairy chimneys rock cones, cave dwellings, or colorful hot air balloons floating over valleys at sunrise',
+    placeName: 'Kapadokya ve Peri Bacaları',
+    category: 'Doğal Güzellik ve Tarihi Ören Yeri',
+    locationLabel: 'Nevşehir, Kapadokya',
+    shortSummary:
+      'Volkanik tüflerin doğal aşınmasıyla oluşan peri bacaları, kaya oyma kiliseler ve yer altı şehirleriyle UNESCO Dünya Mirası alanıdır.',
+    visitTip: 'Vadilerde yürüyüş için tabanı kaymayan rahat ayakkabı ve sabah serinliği için ince bir hırka alın.',
+    bestTime: 'Nisan - Haziran ve Eylül - Ekim ayları',
+    funFact: 'Bölgedeki yer altı şehirleri binlerce insanın yaşayabileceği derin havalandırma bacalarına ve sürgü taş kapılara sahiptir.'
+  },
+  {
+    id: 'pamukkale',
+    wikiTitle: 'Pamukkale',
+    keywords: ['pamukkale', 'traverten', 'hierapolis'],
+    visualPrompt:
+      'a photograph of Pamukkale white calcium travertine terraces and bright turquoise thermal water pools cascading down a hillside in Turkey',
+    placeName: 'Pamukkale Travertenleri ve Hierapolis',
+    category: 'Doğal Güzellik ve Antik Kent',
+    locationLabel: 'Denizli, Türkiye',
+    shortSummary:
+      'Sıcak termal suların bıraktığı beyaz kalsiyum karbonat mineralleriyle oluşan traverten terasları ve hemen yanındaki antik Hierapolis kenti.',
+    visitTip: 'Travertenleri korumak için alana yalın ayakla girilir; ayakkabılarınızı koymak için yanınızda bez çanta taşıyabilirsiniz.',
+    bestTime: 'Mayıs - Haziran veya Eylül - Ekim',
+    funFact: 'Travertenlerden akan termal suyun sıcaklığı yıl boyunca yaklaşık 35 derece civarındadır.'
+  },
+  {
+    id: 'efes',
+    wikiTitle: 'Efes',
+    keywords: ['efes', 'ephesus', 'celsus'],
+    visualPrompt:
+      'a photograph of the ancient Library of Celsus facade in Ephesus Turkey with two-story Corinthian marble columns, statues, or ancient marble street and theatre',
+    placeName: 'Efes Antik Kenti',
+    category: 'Tarihi Antik Kent',
+    locationLabel: 'Selçuk, İzmir',
+    shortSummary:
+      'Antik dünyanın en önemli kentlerinden olan Efes; Celsus Kütüphanesi, 25 bin kişilik Büyük Tiyatro ve mermer caddeleriyle ünlüdür.',
+    visitTip: 'Açık alan gölgesiz olduğu için yazın şapka ve su bulundurun; üst kapıdan girip aşağı doğru yürümek çok daha rahattır.',
+    bestTime: 'İlkbahar ve sonbahar sabah saatleri',
+    funFact: 'Celsus Kütüphanesi bir zamanlar yaklaşık 12.000 rulo el yazmasına ev sahipliği yapıyordu.'
+  },
+  {
+    id: 'sumela',
+    wikiTitle: 'Sümela Manastırı',
+    keywords: ['sumela', 'sümela'],
+    visualPrompt:
+      'a photograph of Sumela Monastery built directly into a steep sheer rocky cliff face surrounded by lush green pine forest mountains in Trabzon',
+    placeName: 'Sümela Manastırı',
+    category: 'Tarihi Manastır ve Doğa',
+    locationLabel: 'Maçka, Trabzon',
+    shortSummary:
+      'Altındere Vadisi’nde dik bir kaya yamacına oyulmuş freskli şapelleri ve orman manzarasıyla ünlü tarihi manastır.',
+    visitTip: 'Yüksek rakım nedeniyle yaz aylarında bile serin ve sisli olabilir; yanınızda ince yağmurluk bulundurun.',
+    bestTime: 'Haziran - Eylül arası',
+    funFact: 'Manastır deniz seviyesinden yaklaşık 1.150 metre yükseklikte, vadi tabanından 300 metre yukarıda kurulmuştur.'
+  },
+  {
+    id: 'nemrut',
+    wikiTitle: 'Nemrut Dağı',
+    keywords: ['nemrut'],
+    visualPrompt:
+      'a photograph of Mount Nemrut Turkey, giant ancient carved limestone stone heads and statues sitting on a rocky mountain summit',
+    placeName: 'Nemrut Dağı Milli Parkı',
+    category: 'Tarihi ve Arkeolojik Alan',
+    locationLabel: 'Kâhta, Adıyaman',
+    shortSummary:
+      'Kommagene Kralı I. Antiochos’un M.Ö. 1. yüzyılda yaptırdığı dev kireçtaşı heykeller ve tümülüsten oluşan UNESCO Dünya Mirası alanı.',
+    visitTip: 'Gün doğumu ve gün batımında zirve çok rüzgârlı ve serin olur; kalın bir üstlük almanız önerilir.',
+    bestTime: 'Mayıs - Ekim arası gün doğumu veya gün batımı',
+    funFact: '2.150 metre rakımdaki tümülüsün doğu ve batı teraslarında 8–10 metrelik heykeller yer alır.'
+  },
+  {
+    id: 'gobeklitepe',
+    wikiTitle: 'Göbeklitepe',
+    keywords: ['gobeklitepe', 'göbeklitepe'],
+    visualPrompt:
+      'a photograph of Gobeklitepe archaeological excavation site with circular stone walls and ancient T-shaped carved limestone pillars under a protective canopy roof',
+    placeName: 'Göbeklitepe',
+    category: 'Tarihi ve Arkeolojik Alan',
+    locationLabel: 'Haliliye, Şanlıurfa',
+    shortSummary:
+      'M.Ö. 9600–8200 yıllarına tarihlenen, T biçimli dikilitaşlarıyla bilinen dünyanın en eski anıtsal tapınak ve toplanma alanlarından biri.',
+    visitTip: 'Ören yeri girişindeki müze ve canlandırma alanını gezdikten sonra yürüme yolunu takip edin.',
+    bestTime: 'Mart - Mayıs ve Eylül - Kasım',
+    funFact: 'Dikilitaşların üzerindeki kabartmalar, yazının icadından binlerce yıl önce yapılmıştır.'
+  },
+  {
+    id: 'aspendos',
+    wikiTitle: 'Aspendos',
+    keywords: ['aspendos'],
+    visualPrompt:
+      'a photograph of Aspendos ancient Roman stone amphitheatre with semicircular tiered stone seating and tall intact stage wall',
+    placeName: 'Aspendos Antik Tiyatrosu',
+    category: 'Tarihi Antik Tiyatro',
+    locationLabel: 'Serik, Antalya',
+    shortSummary:
+      'M.S. 2. yüzyılda inşa edilen ve günümüze kadar sahne binasıyla birlikte en iyi korunmuş Roma antik tiyatrolarından biri.',
+    visitTip: 'Tiyatronun üst sıralarına çıkarak akustiği ve sahne yapısının bütünlüğünü gözlemleyebilirsiniz.',
+    bestTime: 'İlkbahar ve sonbahar',
+    funFact: 'Yaklaşık 15 bin kişilik tiyatro, kusursuz akustiği sayesinde günümüzde de konserlere ev sahipliği yapar.'
+  },
+  {
+    id: 'ishakpasa',
+    wikiTitle: 'İshak Paşa Sarayı',
+    keywords: ['ishak pasa', 'ishak paşa'],
+    visualPrompt:
+      'a photograph of Ishak Pasha Palace in Dogubayazit, tan stone Ottoman palace complex with dome and single minaret perched on a barren mountain ridge',
+    placeName: 'İshak Paşa Sarayı',
+    category: 'Tarihi Saray ve Külliye',
+    locationLabel: 'Doğubayazıt, Ağrı',
+    shortSummary:
+      '1784’te tamamlanan, Osmanlı, Selçuklu ve Barok mimari unsurları birleştiren tarihî saray ve külliye yapısı.',
+    visitTip: 'Yüksek rakım nedeniyle yazın bile rüzgâr serin olabilir.',
+    bestTime: 'Mayıs - Eylül arası öğleden sonra',
+    funFact: 'Yapıda dönemi için oldukça ileri bir taş borulu merkezi ısıtma sistemi izleri bulunmaktadır.'
+  },
+  {
+    id: 'bodrum_kalesi',
+    wikiTitle: 'Bodrum Kalesi',
+    keywords: ['bodrum kalesi', 'st peter'],
+    visualPrompt:
+      'a photograph of Bodrum Castle medieval stone fortress with square towers on a rocky peninsula surrounded by turquoise Aegean sea and boats',
+    placeName: 'Bodrum Kalesi',
+    category: 'Tarihi Kale ve Müze',
+    locationLabel: 'Bodrum, Muğla',
+    shortSummary:
+      '15. yüzyılda St. Jean Şövalyeleri tarafından inşa edilen ve günümüzde Sualtı Arkeoloji Müzesi’ne ev sahipliği yapan kıyı kalesi.',
+    visitTip: 'Kale burçlarından Bodrum marinayı ve Kos yönündeki denizi izleyebilirsiniz.',
+    bestTime: 'Sabah veya akşamüstü',
+    funFact: 'Kalenin yapımında Halikarnas Mozolesi’nden alınan bazı taş bloklar da kullanılmıştır.'
+  },
+  {
+    id: 'selimiye',
+    wikiTitle: 'Selimiye Camii',
+    keywords: ['selimiye'],
+    visualPrompt:
+      'a photograph of Selimiye Mosque in Edirne with four very tall slender fluted minarets framing a single monumental central dome',
+    placeName: 'Selimiye Camii',
+    category: 'Tarihi Cami ve Dünya Mirası',
+    locationLabel: 'Edirne, Türkiye',
+    shortSummary:
+      'Mimar Sinan’ın "ustalık eserim" olarak nitelendirdiği, tek büyük kubbesi ve dört ince minaresiyle UNESCO Dünya Mirası olan cami.',
+    visitTip: 'Müezzin mahfili altındaki mermer sütunda yer alan ünlü ters lale motifini inceleyebilirsiniz.',
+    bestTime: 'Sabah ve ikindi saatleri',
+    funFact: 'Kubbesi sekiz büyük fil ayağı üzerine oturtularak iç mekânda kesintisiz bir ferahlık sağlanmıştır.'
+  },
+  {
+    id: 'izmir_saat',
+    wikiTitle: 'İzmir Saat Kulesi',
+    keywords: ['saat kulesi', 'konak'],
+    visualPrompt:
+      'a photograph of Izmir Clock Tower ornate four-tiered Ottoman stone tower with pointed dome and fountains in Konak Square near palm trees',
+    placeName: 'İzmir Saat Kulesi',
+    category: 'Tarihi Anıt',
+    locationLabel: 'Konak, İzmir',
+    shortSummary:
+      '1901 yılında Sultan II. Abdülhamid’in tahta çıkışının 25. yılı anısına Konak Meydanı’nda inşa edilen İzmir’in simge kulesi.',
+    visitTip: 'Kordon yürüyüşü ve Tarihi Kemeraltı Çarşısı gezisiyle kolayca birleştirilebilir.',
+    bestTime: 'Gün batımı saatleri',
+    funFact: 'Kuledeki saatin Alman İmparatoru II. Wilhelm tarafından hediye edildiği bilinmektedir.'
+  },
+  {
+    id: 'uzungol',
+    wikiTitle: 'Uzungöl',
+    keywords: ['uzungol', 'uzungöl'],
+    visualPrompt:
+      'a photograph of Uzungol lake in Trabzon, tranquil mountain lake nestled between steep pine-covered mountains with a two-minaret mosque on the shore',
+    placeName: 'Uzungöl',
+    category: 'Doğal Güzellik ve Yayla',
+    locationLabel: 'Çaykara, Trabzon',
+    shortSummary:
+      'Heyelan sonucu oluşmuş doğa harikası gölü, dik yamaçlı çam ormanları ve sisli yayla atmosferiyle ünlü Karadeniz turizm merkezi.',
+    visitTip: 'Göl çevresindeki seyir terasından yukarıdan panoramik fotoğraf çekebilirsiniz.',
+    bestTime: 'Mayıs - Ekim arası sabah saatleri',
+    funFact: 'Göl, Haldizen Deresi’nin önünün yamaçtan düşen kayalarla kapanması sonucu doğal olarak oluşmuştur.'
+  },
+  {
+    id: 'salda',
+    wikiTitle: 'Salda Gölü',
+    keywords: ['salda'],
+    visualPrompt:
+      'a photograph of Lake Salda in Turkey, brilliant turquoise and bright blue lake water with stark white sandy mineral beaches',
+    placeName: 'Salda Gölü',
+    category: 'Doğal Güzellik ve Krater Gölü',
+    locationLabel: 'Yeşilova, Burdur',
+    shortSummary:
+      'Beyaz hidromanyezit kumları ve berrak turkuaz sularıyla Türkiye’nin en derin ve en temiz tektonik göllerinden biri.',
+    visitTip: 'Hassas beyaz kum dokusunu korumak için koruma şeritleri ve belirlenen yürüyüş alanları dışına çıkmayın.',
+    bestTime: 'Mayıs - Eylül sabah saatleri',
+    funFact: 'Göl tabanındaki mineral yapısı Mars’taki Jezero Krateri ile bilimsel benzerlikler taşımaktadır.'
+  },
+  {
+    id: 'oludeniz',
+    wikiTitle: 'Ölüdeniz',
+    keywords: ['oludeniz', 'ölüdeniz'],
+    visualPrompt:
+      'a photograph of Oludeniz Blue Lagoon in Fethiye Turkey viewed from above, curving white sandbar and calm turquoise lagoon surrounded by green mountains',
+    placeName: 'Ölüdeniz ve Mavi Lagün',
+    category: 'Doğal Güzellik ve Kıyı',
+    locationLabel: 'Fethiye, Muğla',
+    shortSummary:
+      'Durgun turkuaz lagünü, çam ormanlarıyla kaplı Babadağ etekleri ve altın renkli kumsalıyla dünyaca ünlü doğal koy.',
+    visitTip: 'Babadağ seyir noktalarından veya kıyıdaki tepelerden lagün kıvrımını izlemek çok etkileyicidir.',
+    bestTime: 'Mayıs - Ekim arası',
+    funFact: 'Lagün kısmı neredeyse hiç dalga almadığı için adını buradaki durgun sudan almıştır.'
+  },
+  {
+    id: 'canakkale_abide',
+    wikiTitle: 'Çanakkale Şehitleri Abidesi',
+    keywords: ['abide', 'canakkale sehit', 'çanakkale şehit'],
+    visualPrompt:
+      'a photograph of Canakkale Martyrs Memorial Abide, huge four-pillared stone monument with flat square roof overlooking the sea in Gallipoli',
+    placeName: 'Çanakkale Şehitleri Abidesi',
+    category: 'Tarihi Anıt ve Milli Park',
+    locationLabel: 'Eceabat, Çanakkale',
+    shortSummary:
+      'Çanakkale Savaşları’nda hayatını kaybeden şehitlerin anısına Gelibolu Yarımadası’nın Morto Koyu sırtlarında yükselen 41,7 metrelik anıt.',
+    visitTip: 'Tarihi Yarımada’daki müze ve siper alanlarını rehber eşliğinde veya bilgilendirme panolarını okuyarak gezebilirsiniz.',
+    bestTime: 'İlkbahar ve sonbahar',
+    funFact: 'Dört ayak üzerinde yükselen yapı, uzaktan bakıldığında Mehmetçik’i simgeleyen "M" harfi formunu oluşturur.'
+  },
+  {
+    id: 'truva_ati',
+    wikiTitle: 'Truva Atı',
+    keywords: ['truva', 'trojan horse'],
+    visualPrompt:
+      'a photograph of the large wooden Trojan Horse sculpture monument in Canakkale or Troy archaeological site',
+    placeName: 'Truva Atı ve Troya Ören Yeri',
+    category: 'Tarihi ve Mitolojik Miras',
+    locationLabel: 'Çanakkale, Türkiye',
+    shortSummary:
+      'Homeros’un İlyada destanına konu olan antik Troya kenti ve Çanakkale’deki simgesel tahta Truva Atı heykeli.',
+    visitTip: 'Troya Ören Yeri’nin hemen girişindeki Troya Müzesi’ni de gezi planınıza ekleyin.',
+    bestTime: 'İlkbahar ve sonbahar',
+    funFact: 'Troya antik kentinde üst üste dokuz farklı tarihsel yerleşim katmanı tespit edilmiştir.'
+  },
+  {
+    id: 'eyfel',
+    wikiTitle: 'Eyfel Kulesi',
+    keywords: ['eyfel', 'eiffel'],
+    visualPrompt:
+      'a photograph of the Eiffel Tower in Paris, tall wrought-iron lattice tower rising above park trees and Parisian buildings',
+    placeName: 'Eyfel Kulesi',
+    category: 'Tarihi Anıt ve Simge Yapı',
+    locationLabel: 'Paris, Fransa',
+    shortSummary:
+      '1889 Paris Dünya Fuarı için Gustave Eiffel tarafından inşa edilen, dünyanın en tanınan demir kafes kulesi.',
+    visitTip: 'Trocadéro Meydanı’ndan kulenin tamamını geniş açıyla fotoğraflayabilirsiniz.',
+    bestTime: 'Sabah veya gün batımı',
+    funFact: 'Sıcak yaz günlerinde demir genleşmesi nedeniyle kulenin boyu birkaç santimetre uzayabilir.'
+  },
+  {
+    id: 'kolezyum',
+    wikiTitle: 'Kolezyum',
+    keywords: ['kolezyum', 'colosseum'],
+    visualPrompt:
+      'a photograph of the Roman Colosseum oval ancient stone and travertine amphitheatre with rows of arched openings in Rome',
+    placeName: 'Kolezyum (Colosseum)',
+    category: 'Tarihi Antik Arena',
+    locationLabel: 'Roma, İtalya',
+    shortSummary:
+      'M.S. 80 yılında tamamlanan, Roma İmparatorluğu’nun en büyük antik amfitiyatrosu.',
+    visitTip: 'İç mekâna giriş için biletinizi önceden ayırtmanız bekleme süresini azaltır.',
+    bestTime: 'Sabah erken saatler',
+    funFact: 'Antik dönemde yaklaşık 50 bin ila 80 bin izleyici alabiliyordu.'
+  },
+  {
+    id: 'pisa',
+    wikiTitle: 'Pisa Kulesi',
+    keywords: ['pisa'],
+    visualPrompt:
+      'a photograph of the Leaning Tower of Pisa tilted cylindrical white marble bell tower with stacked arched colonnades on green lawn',
+    placeName: 'Pisa Kulesi',
+    category: 'Tarihi Çan Kulesi',
+    locationLabel: 'Pisa, İtalya',
+    shortSummary:
+      'Yumuşak zemin nedeniyle eğik duruşuyla dünyaca ünlenen 12. yüzyıl Romanesk mermer çan kulesi.',
+    visitTip: 'Mucizeler Meydanı’ndaki Katedral ve Vaftizhane yapılarını da birlikte görebilirsiniz.',
+    bestTime: 'Sabah saatleri',
+    funFact: 'Kule inşa edilmeye başlandığı ilk yıllarda dahi zemindeki çökme nedeniyle eğilmeye başlamıştır.'
+  },
+  {
+    id: 'tac_mahal',
+    wikiTitle: 'Tac Mahal',
+    keywords: ['tac mahal', 'taj mahal'],
+    visualPrompt:
+      'a photograph of the Taj Mahal in Agra India, symmetrical white marble mausoleum with onion dome, four minarets, and reflecting pool',
+    placeName: 'Tac Mahal',
+    category: 'Tarihi Anıt ve Dünya Mirası',
+    locationLabel: 'Agra, Hindistan',
+    shortSummary:
+      'Babür İmparatoru Şah Cihan tarafından 17. yüzyılda beyaz mermerden yaptırılan anıt mezar ve dünya mirası.',
+    visitTip: 'Gün doğumunda beyaz mermerin pembe-altın tonlara büründüğü saatler en etkileyicidir.',
+    bestTime: 'Gün doğumu',
+    funFact: 'Dört minare, olası bir depremde ana türbenin üzerine devrilmemesi için hafifçe dışa eğimli inşa edilmiştir.'
+  },
+  {
+    id: 'piramitler',
+    wikiTitle: 'Gize Piramitleri',
+    keywords: ['piramit', 'pyramid', 'giza', 'gize'],
+    visualPrompt:
+      'a photograph of the Great Pyramids of Giza ancient Egyptian stone pyramids rising from desert sand',
+    placeName: 'Gize Piramitleri',
+    category: 'Antik Anıt ve Dünya Mirası',
+    locationLabel: 'Gize, Mısır',
+    shortSummary:
+      'Antik Dünyanın Yedi Harikası’ndan günümüze ulaşabilen tek eser olan Mısır firavun mezar piramitleri.',
+    visitTip: 'Çöl güneşi kuvvetli olduğu için su, şapka ve güneş gözlüğü almanız gerekir.',
+    bestTime: 'Sabah erken veya öğleden sonra geç',
+    funFact: 'Büyük Keops Piramidi yaklaşık 2,3 milyon kireçtaşı bloğunun bir araya getirilmesiyle inşa edilmiştir.'
+  },
+  {
+    id: 'akropolis',
+    wikiTitle: 'Atina Akropolisi',
+    keywords: ['akropolis', 'acropolis', 'parthenon'],
+    visualPrompt:
+      'a photograph of the Parthenon temple ruins on the rocky Acropolis hill in Athens Greece with Doric marble columns',
+    placeName: 'Atina Akropolisi ve Parthenon',
+    category: 'Tarihi Antik Alan',
+    locationLabel: 'Atina, Yunanistan',
+    shortSummary:
+      'M.Ö. 5. yüzyıldan kalma Parthenon Tapınağı ve klasik dönem antik Yunan mimarisi kalıntıları.',
+    visitTip: 'Mermer kaygan olabileceği için tutuşu iyi ayakkabılar giymeniz önerilir.',
+    bestTime: 'Sabah açılış veya gün batımı öncesi',
+    funFact: 'Parthenon sütunları görsel perspektifi kusursuz göstermek için milimetrik kavislerle yontulmuştur.'
+  }
+];
+
+// Generic historic/natural categories (used when image IS a monument/nature, but NOT a known specific landmark)
+const GENERIC_SCENE_LABELS = [
+  {
+    id: 'generic_mosque_church',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of an ordinary or local mosque, minaret, church, cathedral, or domed religious building',
+    title: 'Tarihi veya Dini Yapı (Kesin Adı Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Cami / Dini Mimari',
+    detectedDesc: 'Kubbeli, minareli veya dini mimari özellikleri taşıyan bir yapı'
+  },
+  {
+    id: 'generic_historic_stone',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of unidentified ancient stone ruins, castle walls, stone bridge, arch, or historic monument',
+    title: 'Tarihi Taş Yapı / Ören Yeri (Kesin Adı Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Tarihi Mimari',
+    detectedDesc: 'Taş duvarlar, kemer veya kalıntı dokuları barındıran tarihi bir yapı'
+  },
+  {
+    id: 'generic_museum_indoor',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of a museum interior, gallery, display cases, historical sculptures, paintings, or archaeological artifacts',
+    title: 'Müze / Sergi İç Mekânı (Kesin Yer Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Müze / İç Mekân',
+    detectedDesc: 'Müze salonu, vitrin veya sergilenen kültürel eserler'
+  },
+  {
+    id: 'generic_forest_mountain',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of a forest, green trees, mountain peaks, valley, canyon, or countryside nature landscape',
+    title: 'Doğa / Orman / Dağ Manzarası (Konum Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Doğal Manzara',
+    detectedDesc: 'Ağaçlık alan, dağ silsilesi veya vadi doğa manzarası'
+  },
+  {
+    id: 'generic_water_lake',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of a waterfall, river, stream, or freshwater lake surrounded by rocks or trees',
+    title: 'Göl, Akarsu veya Şelale Manzarası (Konum Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Su ve Doğa',
+    detectedDesc: 'Göl, dere veya şelale içeren doğal su alanı'
+  },
+  {
+    id: 'generic_coast_sea',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of a sea coast, sandy beach, rocky bay, harbor, boats, or ocean horizon',
+    title: 'Kıyı, Deniz veya Koy Manzarası (Konum Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Kıyı ve Deniz',
+    detectedDesc: 'Deniz kıyısı, koy veya sahil manzarası'
+  },
+  {
+    id: 'generic_urban_street',
+    kind: 'generic',
+    visualPrompt:
+      'a photograph of an ordinary city street, modern apartment buildings, shops, plaza, or urban skyline',
+    title: 'Şehir / Sokak Görünümü (Konum Doğrulanamadı)',
+    category: 'Görsel Ön Analiz • Şehir / Yapılar',
+    detectedDesc: 'Şehir içi sokak, bina veya meydan görünümü'
+  }
+];
+
+// Non-landmark categories so the app NEVER hallucinates a monument on unrelated photos
+const NON_LANDMARK_LABELS = [
+  {
+    id: 'non_person',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a photograph of a person, human face, selfie, portrait, or group of people',
+    subjectLabel: 'Kişi / Portre Fotoğrafı'
+  },
+  {
+    id: 'non_food',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a photograph of food, a meal on a plate, dessert, coffee cup, or drink on a table',
+    subjectLabel: 'Yiyecek / İçecek'
+  },
+  {
+    id: 'non_animal',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a close-up photograph of an animal, cat, dog, bird, or pet',
+    subjectLabel: 'Hayvan / Canlı'
+  },
+  {
+    id: 'non_vehicle',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a photograph of a car, motorcycle, bus, truck, bicycle, or vehicle',
+    subjectLabel: 'Taşıt / Araç'
+  },
+  {
+    id: 'non_room',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a photograph of an indoor home room, bedroom, living room, office desk, sofa, or household furniture',
+    subjectLabel: 'Ev veya Ofis İç Mekânı'
+  },
+  {
+    id: 'non_screen_doc',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a computer monitor screenshot, smartphone screen, website interface, printed document, book page, or text',
+    subjectLabel: 'Ekran Görüntüsü / Belge / Metin'
+  },
+  {
+    id: 'non_object',
+    kind: 'non_landmark',
+    visualPrompt:
+      'a close-up photograph of an everyday object, electronics, clothing, tool, or product',
+    subjectLabel: 'Günlük Nesne / Ürün'
+  }
+];
+
+let clipClassifierPromise = null;
+let cachedStaticPrompts = null;
+
+// ---------------------------------------------------------------------------
+// KONUM DOĞRULAMASI
+// Her bilinen yerin koordinatı (Vikipedi / Vikiveri) ve iki yarıçap:
+//   near: Fotoğrafçı "yerin üstünde / yanında" sayılır (metre)
+//   view: Yapının fotoğrafı makul olarak çekilebilecek en uzak mesafe (metre)
+// Konum biliniyorsa view + hata payı dışında kalan yerler aday listesinden ÇIKARILIR.
+// ---------------------------------------------------------------------------
+const LANDMARK_GEO = {
+  ayasofya: { points: [[41.008333, 28.98]], near: 250, view: 4000 },
+  sultanahmet: { points: [[41.005278, 28.976944]], near: 250, view: 4000 },
+  galata: { points: [[41.025556, 28.974167]], near: 150, view: 5000 },
+  kiz_kulesi: { points: [[41.021111, 29.004167]], near: 300, view: 5000 },
+  topkapi: { points: [[41.013056, 28.983889]], near: 500, view: 4000 },
+  dolmabahce: { points: [[41.039444, 29.001667]], near: 400, view: 3000 },
+  yerebatan: { points: [[41.008056, 28.977778]], near: 120, view: 400 },
+  suleymaniye: { points: [[41.016111, 28.963889]], near: 250, view: 5000 },
+  rumeli_hisari: { points: [[41.084722, 29.056111]], near: 400, view: 4000 },
+  bogazici_koprusu: { points: [[41.045556, 29.034028]], near: 800, view: 8000 },
+  anitkabir: { points: [[39.925, 32.836944]], near: 600, view: 3000 },
+  kapadokya: { points: [[38.618333, 34.867222]], near: 25000, view: 45000 },
+  pamukkale: { points: [[37.923889, 29.123333]], near: 2000, view: 5000 },
+  efes: { points: [[37.933333, 27.333333]], near: 1500, view: 3000 },
+  sumela: { points: [[40.69, 39.658333]], near: 800, view: 4000 },
+  nemrut: { points: [[37.980556, 38.740833]], near: 1500, view: 6000 },
+  gobeklitepe: { points: [[37.223611, 38.921667]], near: 500, view: 1500 },
+  aspendos: { points: [[36.938889, 31.172222]], near: 800, view: 2000 },
+  ishakpasa: { points: [[39.520595, 44.128926]], near: 400, view: 3000 },
+  bodrum_kalesi: { points: [[37.031667, 27.429444]], near: 300, view: 4000 },
+  selimiye: { points: [[41.678056, 26.559444]], near: 300, view: 5000 },
+  izmir_saat: { points: [[38.418889, 27.128611]], near: 150, view: 1000 },
+  uzungol: { points: [[40.61929, 40.29486]], near: 1500, view: 4000 },
+  salda: { points: [[37.5508, 29.6833]], near: 6000, view: 9000 },
+  oludeniz: { points: [[36.56674, 29.14467]], near: 2500, view: 6000 },
+  canakkale_abide: { points: [[40.050278, 26.219167]], near: 300, view: 5000 },
+  // Çanakkale Kordon’daki film atı + Troya ören yerindeki ahşap at
+  truva_ati: { points: [[40.152, 26.406], [39.9575, 26.238889]], near: 400, view: 1500 },
+  eyfel: { points: [[48.858333, 2.294444]], near: 500, view: 8000 },
+  kolezyum: { points: [[41.890278, 12.492222]], near: 300, view: 2000 },
+  pisa: { points: [[43.723056, 10.396667]], near: 300, view: 2000 },
+  tac_mahal: { points: [[27.175, 78.041944]], near: 800, view: 4000 },
+  piramitler: { points: [[29.976111, 31.132778]], near: 2000, view: 10000 },
+  akropolis: { points: [[37.971667, 23.726111]], near: 500, view: 5000 }
+};
+
+// Bilinen listede olmayan (Vikipedi/Gemini’den gelen) yerler için varsayılan yarıçaplar
+const DEFAULT_GEO_RADIUS = { near: 300, view: 5000 };
+// Bundan kötü doğruluktaki konum (ör. yalnızca IP tabanlı) hiç kullanılmaz
+const MAX_USABLE_ACCURACY_M = 50000;
+// EXIF’te hata payı yazmıyorsa varsayılan
+const DEFAULT_EXIF_ACCURACY_M = 50;
+
+export function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+export function formatDistance(m) {
+  if (!Number.isFinite(m)) return '';
+  if (m < 1000) return `${Math.round(m)} m`;
+  if (m < 10000) return `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+  return `${Math.round(m / 1000)} km`;
+}
+
+// Hata payı toleransı: bildirilen doğruluk ~%68 güvenle verilir; 2 katı ~%95’i kapsar.
+function toleranceFor(fix) {
+  return Math.max(50, (fix?.accuracy || 0) * 2);
+}
+
+function isUsableFix(fix) {
+  return Boolean(
+    fix &&
+      Number.isFinite(fix.lat) &&
+      Number.isFinite(fix.lon) &&
+      (!Number.isFinite(fix.accuracy) || fix.accuracy <= MAX_USABLE_ACCURACY_M)
+  );
+}
+
+/**
+ * Bir yerin konuma göre durumu:
+ *  'near'    → fotoğraf yerin hemen yanında çekilmiş
+ *  'visible' → yer, fotoğrafın çekildiği noktadan görülebilir mesafede
+ *  'far'     → hata payı hesaba katılsa bile imkânsız uzaklıkta
+ */
+export function classifyDistance(distanceM, geo, fix) {
+  const g = geo || DEFAULT_GEO_RADIUS;
+  const tol = toleranceFor(fix);
+  // "Yanında çekilmiş" demek için konumun da yeterince hassas olması gerekir
+  const preciseEnough = !Number.isFinite(fix?.accuracy) || fix.accuracy <= Math.max(200, g.near);
+  if (preciseEnough && distanceM <= g.near + tol) return 'near';
+  if (distanceM <= g.view + tol) return 'visible';
+  return 'far';
+}
+
+function landmarkDistance(id, fix) {
+  const geo = LANDMARK_GEO[id];
+  if (!geo || !isUsableFix(fix)) return null;
+  const distance = Math.min(...geo.points.map(([la, lo]) => haversineMeters(fix.lat, fix.lon, la, lo)));
+  return { distance, status: classifyDistance(distance, geo, fix), geo };
+}
+
+export function getGeoForTitle(title) {
+  const known = findKnownLandmarkByName(title);
+  return known ? LANDMARK_GEO[known.id] || null : null;
+}
+
+/**
+ * Bir yer adının (koordinat bilinen/bilinmeyen) fotoğraf konumuyla uyumunu ölçer.
+ * placeCoords: {lat, lon} (Vikipedi’den) — bilinen yerlerde LANDMARK_GEO önceliklidir.
+ */
+export function checkPlaceAgainstFix(title, placeCoords, fix) {
+  if (!isUsableFix(fix)) return null;
+  const known = title ? findKnownLandmarkByName(title) : null;
+  if (known && LANDMARK_GEO[known.id]) {
+    return landmarkDistance(known.id, fix);
+  }
+  if (placeCoords && Number.isFinite(placeCoords.lat) && Number.isFinite(placeCoords.lon)) {
+    const distance = haversineMeters(fix.lat, fix.lon, placeCoords.lat, placeCoords.lon);
+    return { distance, status: classifyDistance(distance, DEFAULT_GEO_RADIUS, fix), geo: DEFAULT_GEO_RADIUS };
+  }
+  return null;
+}
+
+function describeFixSource(fix) {
+  if (!fix) return '';
+  return fix.source === 'exif' ? 'fotoğrafın GPS etiketi' : 'telefonun canlı konumu';
+}
+
+function accuracyText(fix) {
+  return Number.isFinite(fix?.accuracy) ? `, hata payı ±${formatDistance(fix.accuracy)}` : '';
+}
+
+/**
+ * Sonuç ekranında gösterilecek konum kontrolü özeti.
+ */
+function buildLocationCheck(fix, unavailableReason, placeTitle, check) {
+  if (!isUsableFix(fix)) {
+    return {
+      status: 'unverified',
+      source: null,
+      text: `📍 Konum doğrulaması yapılamadı: ${unavailableReason || 'konum bilgisi yok'}. Sonuç yalnızca görsel analize dayanıyor.`
+    };
+  }
+  const base = { source: fix.source, accuracyM: Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : null };
+  if (!placeTitle) {
+    return {
+      ...base,
+      status: 'location_only',
+      text: `📍 Konum alındı (${describeFixSource(fix)}${accuracyText(fix)}); bu konuma uyan bilinen bir yer görsel olarak doğrulanamadı.`
+    };
+  }
+  if (!check) {
+    return {
+      ...base,
+      status: 'no_place_coords',
+      text: `📍 Konum alındı (${describeFixSource(fix)}${accuracyText(fix)}) ancak "${placeTitle}" için koordinat bulunamadığından mesafe kontrolü yapılamadı.`
+    };
+  }
+  const distText = formatDistance(check.distance);
+  if (check.status === 'near') {
+    return {
+      ...base,
+      status: 'verified',
+      distanceM: Math.round(check.distance),
+      text: `📍 Konum doğrulandı: fotoğraf "${placeTitle}" konumuna ${distText} mesafede çekilmiş (${describeFixSource(fix)}${accuracyText(fix)}).`
+    };
+  }
+  if (check.status === 'visible') {
+    return {
+      ...base,
+      status: 'plausible',
+      distanceM: Math.round(check.distance),
+      text: `📍 Konumla uyumlu: "${placeTitle}" fotoğrafın çekildiği yerden ${distText} uzakta, bu mesafeden görülebilir (${describeFixSource(fix)}${accuracyText(fix)}).`
+    };
+  }
+  return {
+    ...base,
+    status: 'conflict',
+    distanceM: Math.round(check.distance),
+    text: `⚠️ Konum uyuşmuyor: "${placeTitle}" fotoğrafın çekildiği yerden ${distText} uzakta (${describeFixSource(fix)}${accuracyText(fix)}).`
+  };
+}
+
+export function getGeminiApiKey() {
+  try {
+    return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setGeminiApiKey(key) {
+  try {
+    const clean = (key || '').trim();
+    if (clean) {
+      localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(GEMINI_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function l2Normalize(vec) {
+  let sum = 0;
+  for (let i = 0; i < vec.length; i += 1) {
+    sum += vec[i] * vec[i];
+  }
+  const norm = Math.sqrt(sum) || 1;
+  const out = new Float32Array(vec.length);
+  for (let i = 0; i < vec.length; i += 1) {
+    out[i] = vec[i] / norm;
+  }
+  return out;
+}
+
+function cosineDot(a, b) {
+  let sum = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    sum += a[i] * b[i];
+  }
+  return sum;
+}
+
+function softmaxScaled(scores, scale = 55) {
+  const max = Math.max(...scores);
+  const exps = scores.map((s) => Math.exp((s - max) * scale));
+  const total = exps.reduce((acc, v) => acc + v, 0) || 1;
+  return exps.map((e) => e / total);
+}
+
+function loadImageElement(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
+    img.src = dataUrl;
+  });
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function takeSentences(text, count) {
+  if (!text) return '';
+  const sentences = splitSentences(text);
+  return sentences.slice(0, count).join(' ');
+}
+
+function turkishLower(text) {
+  return String(text || '').toLocaleLowerCase('tr-TR');
+}
+
+function decodeHtmlEntities(text) {
+  const raw = String(text || '');
+  if (!raw) return '';
+  try {
+    const doc = new DOMParser().parseFromString(raw, 'text/html');
+    return doc.documentElement.textContent || raw;
+  } catch {
+    return raw;
+  }
+}
+
+export async function searchWikipediaPlaces(query) {
+  const clean = (query || '').trim();
+  if (!clean) return [];
+  const url =
+    `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}` +
+    `&srlimit=6&utf8=1&format=json&origin=*`;
+  const data = await fetchWithTimeout(url, {}, 5500);
+  const results = data?.query?.search || [];
+  return results.map((item) => ({
+    title: decodeHtmlEntities(item.title),
+    snippet: decodeHtmlEntities(String(item.snippet || '').replace(/<[^>]+>/g, ''))
+  }));
+}
+
+const IGNORED_WIKI_SECTIONS = new Set([
+  'kaynakça',
+  'kaynaklar',
+  'ayrıca bakınız',
+  'dış bağlantılar',
+  'notlar',
+  'dipnotlar',
+  'galeri',
+  'bibliyografya',
+  'ek okuma'
+]);
+
+function stripUrlsAndClean(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/www\.\S+/gi, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function truncateAtBoundary(text, maxChars) {
+  const clean = String(text || '').trim();
+  if (clean.length <= maxChars) return clean;
+  const slice = clean.slice(0, maxChars);
+  const lastPeriod = Math.max(
+    slice.lastIndexOf('. '),
+    slice.lastIndexOf('.\n'),
+    slice.lastIndexOf('! '),
+    slice.lastIndexOf('? ')
+  );
+  if (lastPeriod > maxChars * 0.45) {
+    return slice.slice(0, lastPeriod + 1).trim();
+  }
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace > 0 ? slice.slice(0, lastSpace) : slice).trim();
+}
+
+function parseWikipediaSections(rawExtract) {
+  const cleaned = stripUrlsAndClean(rawExtract);
+  const lines = cleaned.split('\n');
+  const leadLines = [];
+  const sections = [];
+  let currentSection = null;
+
+  for (const line of lines) {
+    const headingMatch = line.match(/^(=+)\s*(.+?)\s*\1$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const title = headingMatch[2].trim();
+      if (IGNORED_WIKI_SECTIONS.has(turkishLower(title))) {
+        currentSection = { skip: true, title, level, lines: [] };
+        continue;
+      }
+      if (currentSection && currentSection.skip && level > currentSection.level) {
+        continue;
+      }
+      currentSection = { skip: false, title, level, lines: [] };
+      sections.push(currentSection);
+    } else if (currentSection) {
+      if (!currentSection.skip) {
+        currentSection.lines.push(line);
+      }
+    } else {
+      leadLines.push(line);
+    }
+  }
+
+  const leadText = leadLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const bodySections = sections
+    .filter((s) => !s.skip)
+    .map((s) => ({
+      title: s.title,
+      level: s.level,
+      body: s.lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    }))
+    .filter((s) => s.body.length > 20);
+
+  return { leadText, bodySections };
+}
+
+export async function fetchWikipediaSummary(title) {
+  if (!title) return null;
+  const summaryUrl = `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+  const fullUrl =
+    `https://tr.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=wiki` +
+    `&redirects=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+
+  const [summaryData, fullData] = await Promise.all([
+    fetchWithTimeout(summaryUrl, {}, 5500),
+    fetchWithTimeout(fullUrl, {}, 7000)
+  ]);
+
+  if (summaryData?.type === 'disambiguation') {
+    return null;
+  }
+
+  let fullExtract = '';
+  let resolvedTitle = summaryData?.title || title;
+  const pages = fullData?.query?.pages;
+  if (pages) {
+    const firstPage = Object.values(pages)[0];
+    if (firstPage && !firstPage.missing && firstPage.extract) {
+      fullExtract = firstPage.extract;
+      if (firstPage.title) resolvedTitle = firstPage.title;
+    }
+  }
+
+  const fallbackExtract = summaryData?.extract || '';
+  if (!fullExtract && !fallbackExtract) {
+    return null;
+  }
+
+  const parsed = parseWikipediaSections(fullExtract || fallbackExtract);
+  return {
+    title: resolvedTitle,
+    description: stripUrlsAndClean(summaryData?.description || ''),
+    extract: stripUrlsAndClean(fallbackExtract || parsed.leadText),
+    leadText: parsed.leadText || stripUrlsAndClean(fallbackExtract),
+    sections: parsed.bodySections,
+    coordinates:
+      summaryData?.coordinates && Number.isFinite(summaryData.coordinates.lat)
+        ? { lat: summaryData.coordinates.lat, lon: summaryData.coordinates.lon }
+        : null
+  };
+}
+
+function findKnownLandmarkByName(name) {
+  const lower = turkishLower(name);
+  return KNOWN_LANDMARKS.find(
+    (item) =>
+      turkishLower(item.placeName) === lower ||
+      turkishLower(item.wikiTitle) === lower ||
+      item.keywords.some((kw) => lower.includes(kw))
+  );
+}
+
+const ENOUGH_EXTRA_CHARS = 450;
+
+function composeExtraBlocks(known, sections, shownTexts) {
+  const blocks = [
+    ...(known ? getExtraFactBlocks(known.id) : []),
+    ...sections.map((sec) => ({ title: sec.title, body: sec.body }))
+  ];
+  return removeRepeated(blocks, shownTexts.filter(Boolean));
+}
+
+function buildExtrasPrompt(placeName, shownTexts) {
+  return [
+    `${JSON.stringify(placeName)} adlı yer için bir gezi uygulamasının "Daha Detaylı Anlat" bölümünü Türkçe yaz.`,
+    'Kullanıcı aşağıdaki metni zaten okudu. Oradaki hiçbir bilgiyi, başka sözcüklerle bile tekrar etme:',
+    '<okunan>', shownTexts.filter(Boolean).join('\n'), '</okunan>',
+    'Farklı konular seç: az bilinen olaylar, yapım tekniği veya oluşumu, efsaneler, geçirdiği değişimler, gözden kaçan ayrıntılar.',
+    'Yalnızca emin olduğun bilgileri yaz; emin olmadığın tarih, sayı veya ismi yazma. Efsaneyi efsane diye belirt. Bağlantı ekleme.',
+    'Sade bir dil kullan. En fazla 5 bölüm, her bölüm 2-4 cümle olsun. Bu yeri tanımıyorsan boş dizi ver.',
+    'SADECE JSON dizisi ver: [{"title": "Kısa başlık", "body": "..."}]'
+  ].join('\n');
+}
+
+function normalizeExtraSections(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((sec) => typeof sec?.title === 'string' && typeof sec?.body === 'string')
+    .map((sec) => ({ title: sec.title.trim(), body: stripUrlsAndClean(sec.body) }))
+    .filter((sec) => sec.title && sec.body.length > 20)
+    .slice(0, 5);
+}
+
+async function askGeminiForExtras(placeName, shownTexts) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return [];
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const resp = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: buildExtrasPrompt(placeName, shownTexts) }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+      })
+    },
+    18000
+  );
+  try {
+    return normalizeExtraSections(JSON.parse(resp?.candidates?.[0]?.content?.parts?.[0]?.text || '[]'));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchNearbyPlaces(place) {
+  const { lat, lon } = place.placeCoords || {};
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+  const data = await fetchWithTimeout(
+    `https://tr.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lon}` +
+      '&gsradius=3000&gslimit=8&format=json&origin=*',
+    {},
+    4500
+  );
+  const own = turkishLower(place.placeName);
+  const names = (data?.query?.geosearch || [])
+    .filter((g) => g.title && g.dist > 30 && turkishLower(g.title) !== own)
+    .slice(0, 5)
+    .map((g) => `${g.title} (${formatDistance(g.dist)})`);
+  return names.length ? [{ title: 'Yakınında neler var?', body: `${names.join(', ')}.` }] : [];
+}
+
+const textLength = (blocks) => blocks.reduce((sum, b) => sum + b.body.length, 0);
+
+export function textToBlocks(text) {
+  return String(text || '')
+    .split(/\n{2,}/)
+    .map((part) => {
+      const [title, ...rest] = part.split('\n');
+      return rest.length ? { title, body: rest.join('\n') } : { title: '', body: part };
+    })
+    .filter((b) => b.body.trim());
+}
+
+export function needsExtraDetails(place) {
+  return Boolean(place) && !place.isUncertain && !place.notLandmark && place.extrasVersion !== EXTRAS_VERSION;
+}
+
+// Kaydın özet/tarihçe metnine dokunmadan yalnızca ek bilgi bölümünü hazırlar
+export async function buildExtraDetails(place) {
+  const known = findKnownLandmarkByName(place.placeName);
+  const shown = [place.summary, place.shortSummary, place.historyText, place.visitTip, place.funFact];
+  const wiki = await fetchWikipediaSummary(known?.wikiTitle || place.placeName);
+  let blocks = composeExtraBlocks(known, wiki?.sections || [], shown);
+  if (textLength(blocks) < ENOUGH_EXTRA_CHARS) {
+    const aiBlocks = removeRepeated(
+      await askGeminiForExtras(place.placeName, [...shown, blocksToText(blocks)]),
+      [...shown, ...blocks.map((b) => b.body)].filter(Boolean)
+    );
+    if (aiBlocks.length) {
+      blocks = [
+        ...blocks,
+        ...aiBlocks,
+        { title: 'Not', body: 'Bu bölümün bir kısmını yapay zekâ yazdı; önemli bilgileri ayrıca kontrol edin.' }
+      ];
+    }
+  }
+  const nearby = await fetchNearbyPlaces(place);
+  const text = blocksToText([...blocks, ...nearby], 5400);
+  return { text, complete: Boolean(wiki) || textLength(blocks) >= ENOUGH_EXTRA_CHARS };
+}
+
+export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
+  const known = findKnownLandmarkByName(title);
+  const wikiTitle = known?.wikiTitle || title;
+  const wiki = await fetchWikipediaSummary(wikiTitle);
+
+  const placeName = known?.placeName || wiki?.title || title;
+  const locationLabel =
+    known?.locationLabel ||
+    existingPlace.gpsLabel ||
+    (wiki?.description ? wiki.description : 'Doğrulanmış Konum / Kayıt');
+
+  const lead = wiki?.leadText || wiki?.extract || '';
+  const sections = wiki?.sections || [];
+
+  const summary = lead
+    ? takeSentences(lead, 2)
+    : known?.shortSummary || `${placeName} hakkında derlenmiş rehber bilgisi.`;
+
+  // Normal view historyText: clear intro + first history/main section (up to ~1400 chars)
+  const firstSection = sections[0];
+  let historyText = lead;
+  if (firstSection && historyText.length < 950) {
+    historyText = `${historyText}\n\n${firstSection.title}:\n${firstSection.body}`;
+  }
+  historyText = truncateAtBoundary(
+    historyText || known?.shortSummary || `${placeName} hakkında detaylı bilgi henüz alınamadı.`,
+    1600
+  );
+
+  // "Daha Detaylı Anlat": yalnızca yukarıda yazmayan bilgiler
+  const visitTip =
+    known?.visitTip ||
+    'Ziyaret saatleri ve giriş koşullarını gitmeden önce kontrol etmeniz, açık alanlarda rahat yürüyüş ayakkabısı tercih etmeniz önerilir.';
+  const extraBlocks = composeExtraBlocks(known, sections, [
+    summary, historyText, visitTip, known?.funFact, known?.shortSummary
+  ]);
+  const extendedDetails = blocksToText(extraBlocks);
+
+  const highlights = [];
+  if (wiki?.description) highlights.push(`Tanım: ${wiki.description}`);
+  if (known?.locationLabel) highlights.push(`Konum: ${known.locationLabel}`);
+  for (const sec of sections.slice(0, 3)) {
+    const firstSentence = takeSentences(sec.body, 1);
+    if (firstSentence && firstSentence.length <= 180) {
+      highlights.push(`${sec.title}: ${firstSentence}`);
+    }
+  }
+  if (highlights.length === 0) {
+    highlights.push(`Doğrulanan yer: ${placeName}`);
+  }
+
+  const knownGeo = known ? LANDMARK_GEO[known.id] : null;
+  const placeCoords = knownGeo
+    ? { lat: knownGeo.points[0][0], lon: knownGeo.points[0][1] }
+    : wiki?.coordinates || null;
+
+  return {
+    ...existingPlace,
+    placeName,
+    placeCoords,
+    category: known?.category || 'Doğrulanmış Tarihi / Doğal Alan',
+    locationLabel,
+    shortSummary: takeSentences(summary, 2) || summary,
+    summary,
+    historyText,
+    extendedDetails,
+    // Yeterli ek bilgi yoksa düğmeye basıldığında buildExtraDetails() tamamlar
+    extrasVersion: extendedDetails.length >= ENOUGH_EXTRA_CHARS ? EXTRAS_VERSION : 0,
+    highlights: highlights.slice(0, 5),
+    visitTip,
+    bestTime: known?.bestTime || 'Sabah erken veya gün batımı saatleri',
+    funFact:
+      known?.funFact ||
+      (wiki?.description
+        ? `${placeName}: ${wiki.description}.`
+        : `${placeName} bölge tarihi ve kültürü açısından önemli bir duraktır.`),
+    confidence: 'high',
+    isUncertain: false,
+    notLandmark: false,
+    analysisNote: wiki
+      ? 'Bilgiler ansiklopedik kaynaklardan derlenerek doğrulandı.'
+      : 'Bilgiler yerel rehber verisinden alındı.'
+  };
+}
+
+async function lookupNearbyGpsCandidates(lat, lon, radiusM = 1000) {
+  const wikiGeoUrl =
+    `https://tr.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lon}` +
+    `&gsradius=${Math.min(10000, Math.max(10, Math.round(radiusM)))}&gslimit=6&format=json&origin=*`;
+
+  const [geoData, osmData] = await Promise.all([
+    fetchWithTimeout(wikiGeoUrl, {}, 4500),
+    fetchWithTimeout(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=tr`,
+      {},
+      4500
+    )
+  ]);
+
+  const addr = osmData?.address || {};
+  const locationParts = [
+    addr.suburb || addr.neighbourhood || addr.town || addr.district,
+    addr.city || addr.province || addr.state,
+    addr.country
+  ].filter(Boolean);
+  const locationLabel =
+    locationParts.join(', ') || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+
+  const candidates = [];
+  const geoList = geoData?.query?.geosearch || [];
+  for (const g of geoList) {
+    if (g.title) {
+      candidates.push({
+        title: g.title,
+        dist: typeof g.dist === 'number' ? Math.round(g.dist) : null,
+        source: 'gps_wiki'
+      });
+    }
+  }
+
+  const osmPlace = addr.attraction || addr.historic || addr.tourism || osmData?.name;
+  if (osmPlace && !candidates.some((c) => turkishLower(c.title) === turkishLower(osmPlace))) {
+    candidates.unshift({
+      title: osmPlace,
+      dist: 0,
+      source: 'gps_osm'
+    });
+  }
+
+  return { locationLabel, candidates };
+}
+
+async function loadClipClassifier(onProgress) {
+  if (!clipClassifierPromise) {
+    clipClassifierPromise = (async () => {
+      onProgress?.('Yapay zekâ görsel tanıma motoru hazırlanıyor...');
+      const tf = await import(TRANSFORMERS_CDN);
+      tf.env.allowLocalModels = false;
+      tf.env.useBrowserCache = true;
+      if (tf.env?.backends?.onnx?.wasm) {
+        tf.env.backends.onnx.wasm.numThreads = 1;
+        tf.env.backends.onnx.wasm.proxy = false;
+      }
+
+      const progressTracker = {};
+      const handleProgress = (info) => {
+        if (!info || !onProgress) return;
+        if (info.status === 'progress' && typeof info.progress === 'number') {
+          progressTracker[info.file || 'model'] = info.progress;
+          const vals = Object.values(progressTracker);
+          const avg = Math.round(vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length));
+          onProgress(`Yapay zekâ görsel modeli indiriliyor (ilk kullanımda %${avg})...`);
+        }
+      };
+
+      const classifier = await tf.pipeline('zero-shot-image-classification', CLIP_MODEL_ID, {
+        dtype: 'q8',
+        device: 'wasm',
+        progress_callback: handleProgress
+      });
+
+      return classifier;
+    })().catch((err) => {
+      clipClassifierPromise = null;
+      throw new Error(`Model yükleme hatası: ${err?.message || err}`);
+    });
+  }
+  return clipClassifierPromise;
+}
+
+async function classifyImageWithClip(dataUrl, extraCandidates = [], onProgress = null, excludeIds = null) {
+  const classifier = await loadClipClassifier(onProgress);
+  onProgress?.('Fotoğraf içeriği yapay zekâ ile inceleniyor...');
+
+  if (!cachedStaticPrompts) {
+    cachedStaticPrompts = [
+      ...KNOWN_LANDMARKS.map((l) => ({
+        id: l.id,
+        kind: 'landmark',
+        title: l.placeName,
+        wikiTitle: l.wikiTitle,
+        prompt: l.visualPrompt,
+        meta: l
+      })),
+      ...GENERIC_SCENE_LABELS.map((g) => ({
+        id: g.id,
+        kind: 'generic',
+        title: g.title,
+        prompt: g.visualPrompt,
+        meta: g
+      })),
+      ...NON_LANDMARK_LABELS.map((n) => ({
+        id: n.id,
+        kind: 'non_landmark',
+        title: n.subjectLabel,
+        prompt: n.visualPrompt,
+        meta: n
+      }))
+    ];
+  }
+
+  // Konuma göre imkânsız uzaklıktaki yerler hiç aday yapılmaz
+  const allItems = excludeIds && excludeIds.size > 0
+    ? cachedStaticPrompts.filter((item) => !excludeIds.has(item.id))
+    : [...cachedStaticPrompts];
+  if (extraCandidates.length > 0) {
+    const cleanExtra = extraCandidates.filter(
+      (c) => !allItems.some((item) => turkishLower(item.title) === turkishLower(c.title))
+    );
+    cleanExtra.forEach((c, idx) => {
+      allItems.push({
+        id: `extra_${idx}`,
+        kind: 'extra_candidate',
+        title: c.title,
+        wikiTitle: c.title,
+        dist: c.dist ?? null,
+        source: c.source || 'gps',
+        prompt: `a photograph of ${c.title}, a landmark, historic building, or natural attraction`,
+        meta: c
+      });
+    });
+  }
+
+  const promptMap = new Map(allItems.map((item) => [item.prompt, item]));
+  const results = await classifier(
+    dataUrl,
+    allItems.map((item) => item.prompt)
+  );
+
+  return results
+    .map((r) => {
+      const item = promptMap.get(r.label);
+      if (!item) return null;
+      return {
+        ...item,
+        prob: r.score
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.prob - a.prob);
+}
+
+async function analyzeWithGeminiVision(dataUrl, apiKey, gps, onProgress) {
+  onProgress?.('Gemini Vision ile fotoğraf inceleniyor...');
+  const base64Match = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!base64Match) return null;
+
+  const mimeType = base64Match[1];
+  const base64Data = base64Match[2];
+  const gpsHint = gps
+    ? `Fotoğrafın çekildiği konum: ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` +
+      (Number.isFinite(gps.accuracy) ? ` (hata payı yaklaşık ±${Math.round(gps.accuracy)} m)` : '') +
+      '. Bu konumdan görülemeyecek kadar uzak bir yer ASLA önerme; emin değilsen confidence="low" ver.'
+    : 'Fotoğrafın çekildiği konum bilinmiyor.';
+
+  const prompt = [
+    'Sen dürüst ve doğruluk odaklı bir tarihi ve doğal güzellik rehberisin.',
+    gpsHint,
+    'Verilen fotoğrafı dikkatle incele ve SADECE geçerli JSON formatında yanıt ver.',
+    'KESİN KURALLAR:',
+    '1. Eğer fotoğrafta insan/özçekim, ev/ofis odası, yemek, araç, evcil hayvan, ekran görüntüsü/belge veya sıradan bir eşya varsa isLandmarkOrNature=false yap ve ASLA tarihi yer uydurma.',
+    '2. Eğer tarihi yapı veya doğa manzarası görüyorsan ama hangi yer/şehir olduğundan %100 emin değilsen confidence="low" ver, uydurma yer adı veya uydurma tarihçe YAZMA.',
+    '3. Sadece gerçekten görselden tanıdığın yerde confidence="high" veya "medium" ver.',
+    'JSON şeması:',
+    '{',
+    '  "isLandmarkOrNature": boolean,',
+    '  "confidence": "high" | "medium" | "low",',
+    '  "detectedSubject": "Fotoğrafta gerçekte ne göründüğünün kısa Türkçe açıklaması",',
+    '  "placeName": "Emin olunan yer adı (emin değilsen boş bırak)",',
+    '  "wikiTitle": "Türkçe Vikipedi başlığı (varsa, yoksa boş bırak)",',
+    '  "locationLabel": "Şehir/Bölge (emin değilsen boş bırak)",',
+    '  "category": "Kısa kategori",',
+    '  "summary": "Emin olunan kısa bilgi veya dürüst durum özeti",',
+    '  "visitTip": "Varsa pratik ziyaret ipucu"',
+    '}'
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const resp = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64Data } }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1
+        }
+      })
+    },
+    18000
+  );
+
+  const rawText = resp?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) return null;
+
+  const parsed = JSON.parse(rawText);
+  if (!parsed.isLandmarkOrNature) {
+    return {
+      placeName: 'Tarihi Yapı veya Doğal Alan Tespit Edilemedi',
+      category: `Görsel Analiz • ${parsed.detectedSubject || 'Genel Görüntü'}`,
+      locationLabel: gps ? `${gps.lat.toFixed(4)}, ${gps.lon.toFixed(4)}` : 'Konum uygulanabilir değil',
+      shortSummary:
+        parsed.summary ||
+        `Bu fotoğrafta "${parsed.detectedSubject || 'tarihi yapı dışı bir görüntü'}" tespit edildi.`,
+      summary:
+        parsed.summary ||
+        `Fotoğrafta tarihi bir yapı veya doğal güzellik yerine "${parsed.detectedSubject || 'farklı bir nesne/sahne'}" görülmektedir.`,
+      historyText:
+        'Yanlış bilgi vermemek adına bu fotoğraf için tahmini yer adı veya tarihçe oluşturulmadı. Eğer burası belirli bir müze veya tarihi alan içindeyse aşağıdaki arama kutusundan gerçek yer adını seçebilirsiniz.',
+      extendedDetails: '',
+      highlights: [`Görsel tespiti: ${parsed.detectedSubject || 'Tarihi alan dışı görüntü'}`],
+      visitTip: 'Doğru yer bilgisi eklemek için aşağıdaki arama kutusunu kullanabilirsiniz.',
+      bestTime: 'Belirtilmedi',
+      funFact: 'Doğrulanmayan görüntülerde uydurma bilgi üretilmez.',
+      confidence: 'none',
+      isUncertain: true,
+      notLandmark: true,
+      analysisNote: `Yapay zekâ görüntüyü "${parsed.detectedSubject || 'tarihi alan dışı'}" olarak değerlendirdi; yanlış bilgi üretilmedi.`,
+      candidates: []
+    };
+  }
+
+  if (parsed.confidence === 'low' || !parsed.placeName) {
+    return {
+      placeName: `${parsed.detectedSubject || 'Görünüm'} (Kesin Yer Doğrulanamadı)`,
+      category: parsed.category || 'Görsel Ön Analiz • Doğrulama Gerekli',
+      locationLabel: parsed.locationLabel || (gps ? `${gps.lat.toFixed(4)}, ${gps.lon.toFixed(4)}` : 'Konum doğrulanamadı'),
+      shortSummary:
+        parsed.summary ||
+        `Fotoğrafta ${parsed.detectedSubject || 'bir yapı/doğa manzarası'} görülüyor; ancak kesin yer adı doğrulanamadı.`,
+      summary:
+        parsed.summary ||
+        `Fotoğraf "${parsed.detectedSubject || 'tarihi/doğal sahne'}" olarak algılandı fakat kesin konum veya yapı adı netleştirilemedi.`,
+      historyText:
+        'Yanlış tarihçe veya hatalı konum bilgisi vermemek için tahmini anlatım oluşturulmadı. Aşağıdaki arama kutusundan gerçek yer adını arayıp Türkçe Vikipedi üzerinden doğrulanmış bilgileri getirebilirsiniz.',
+      extendedDetails: '',
+      highlights: [`Görsel gözlemi: ${parsed.detectedSubject || 'Belirgin tarihi/doğal doku'}`],
+      visitTip: parsed.visitTip || 'Doğru yeri doğrulamak için aşağıdaki arama kutusundan yer adını arayın.',
+      bestTime: 'Yer doğrulandıktan sonra görüntülenir',
+      funFact: 'Kesinleştirilmeyen yerlerde tahminî bilgi üretilmez.',
+      confidence: 'low',
+      isUncertain: true,
+      notLandmark: false,
+      analysisNote: 'Görsel tipi algılandı ancak kesin yapı/yer adı %100 doğrulanamadığı için tahminî tarihçe üretilmedi.',
+      candidates: []
+    };
+  }
+
+  const verified = await buildVerifiedPlaceFromTitle(parsed.wikiTitle || parsed.placeName, {
+    gpsLabel: parsed.locationLabel || ''
+  });
+  return {
+    ...verified,
+    confidence: parsed.confidence,
+    analysisNote: `Gemini Vision + Vikipedi doğrulaması (${parsed.confidence === 'high' ? 'Yüksek güven' : 'Orta güven'}).`,
+    candidates: []
+  };
+}
+
+function buildNotLandmarkResult(topNonLandmark, gpsLocationLabel) {
+  return {
+    placeName: 'Tarihi Yapı veya Doğal Alan Tespit Edilemedi',
+    category: `Görsel Analiz • ${topNonLandmark.title}`,
+    locationLabel: gpsLocationLabel || 'Tarihi alan eşleşmesi yok',
+    shortSummary: `Bu fotoğraf büyük olasılıkla "${topNonLandmark.title}" içeriyor; tarihi bir yapı veya doğal güzellik tespit edilemedi.`,
+    summary: `Görsel yapay zekâ bu fotoğrafı "${topNonLandmark.title}" olarak sınıflandırdı. Yanlış bilgi vermemek için otomatik tarihi/doğal yer eşleştirmesi yapılmadı.`,
+    historyText:
+      'Bu fotoğraf bir tarihi eser veya doğa manzarası gibi görünmediğinden tahmini tarihçe üretilmedi. Eğer fotoğraf bir müze eseri veya tarihi yapının yakın plan detayı ise, aşağıdaki "Doğru Yeri Ara ve Bilgileri Getir" alanından gerçek yer adını seçerek doğrulanmış bilgileri ekleyebilirsiniz.',
+    extendedDetails: '',
+    highlights: [
+      `Algılanan görüntü türü: ${topNonLandmark.title}`,
+      'Yanlış bilgi vermemek için otomatik yer tahmini uygulanmadı'
+    ],
+    visitTip: 'Tarihi bir yapı veya doğal alan fotoğrafı çektiğinizde net dış cephe/manzara açısı kullanmanız tanımayı kolaylaştırır.',
+    bestTime: 'Belirtilmedi',
+    funFact: 'Keşif Rehberi, emin olmadığı fotoğraflarda uydurma yer veya tarihçe bilgisi üretmez.',
+    confidence: 'none',
+    isUncertain: true,
+    notLandmark: true,
+    analysisNote: `Görüntü "${topNonLandmark.title}" olarak algılandı; yanlış yer bilgisi verilmemesi için eşleştirme durduruldu.`,
+    candidates: []
+  };
+}
+
+function buildUncertainGenericResult(topGeneric, candidateList, gpsLocationLabel, reasonText) {
+  const hasGeneric = Boolean(topGeneric?.meta);
+  const title = hasGeneric
+    ? topGeneric.meta.title
+    : 'Yer Doğrulanamadı (Manuel Seçim Önerilir)';
+  const category = hasGeneric
+    ? topGeneric.meta.category
+    : 'Doğrulanamadı • Görsel Analiz Tamamlanamadı';
+  const desc = hasGeneric ? topGeneric.meta.detectedDesc : '';
+
+  return {
+    placeName: title,
+    category,
+    locationLabel: gpsLocationLabel || 'Konum doğrulanamadı',
+    shortSummary: hasGeneric
+      ? `Fotoğrafta ${desc} görülüyor; ancak kesin yer adı otomatik olarak doğrulanamadı.`
+      : 'Bu fotoğrafın yeri otomatik olarak doğrulanamadı; yanlış bilgi vermemek adına tahmini yer veya tarihçe üretilmedi.',
+    summary: hasGeneric
+      ? `Fotoğraf görsel olarak "${desc}" niteliği taşıyor. Ancak kesin yer veya anıt adı yüksek güvenle doğrulanamadığı için yanlış bilgi vermemek adına tahmini tarihçe üretilmedi.`
+      : 'Fotoğrafta GPS verisi bulunmadığı veya görsel yapay zekâ tanıma işlemi tamamlanamadığı için fotoğrafın hangi yere ait olduğu belirlenemedi.',
+    historyText: `${reasonText}\n\nEğer bu fotoğraf tarihi bir yapıya veya doğal güzelliğe aitse, aşağıdaki "Yanlış mı tanındı? Doğru yeri Vikipedi’den seçin" alanından yerin adını arayarak doğrulanmış bilgileri yükleyebilirsiniz.`,
+    extendedDetails: '',
+    highlights: [
+      hasGeneric ? `Görsel ön gözlem: ${desc}` : 'Otomatik yer tahmini uygulanmadı',
+      gpsLocationLabel ? `GPS bölgesi: ${gpsLocationLabel}` : 'Fotoğrafta GPS konum verisi bulunamadı'
+    ],
+    visitTip: 'Doğru ve güvenilir rehber bilgileri için aşağıdaki arama kutusundan yerin adını seçin.',
+    bestTime: 'Yer doğrulandıktan sonra görüntülenir',
+    funFact: 'Tahminî yer bilgisi yerine doğrulanmış ansiklopedi verisi tercih edilmiştir.',
+    confidence: 'low',
+    isUncertain: true,
+    notLandmark: false,
+    analysisNote: reasonText,
+    candidates: candidateList
+  };
+}
+
+export function getPlaceDetailContent(place, mode = 'normal') {
+  const shortSummary = place.shortSummary || takeSentences(place.summary, 2);
+  const shortHistory = place.historyText
+    ? takeSentences(place.historyText.split('\n\n')[0], 2)
+    : '';
+
+  if (mode === 'summary') {
+    return {
+      summaryText: shortSummary || place.summary,
+      historyText: shortHistory || place.historyText,
+      extraText: '',
+      highlights: (place.highlights || []).slice(0, 2)
+    };
+  }
+
+  if (mode === 'detailed') {
+    // Eski kayıtlardaki tekrar eden metin gösterilmez; yenisi düğmeye basılınca hazırlanır
+    const extraText = place.extrasVersion === undefined ? '' : place.extendedDetails || '';
+    const summaryText = String(place.summary || '');
+    const history = String(place.historyText || '');
+    const restOfHistory = history.startsWith(summaryText) ? history.slice(summaryText.length).trim() : history;
+    const historyText = restOfHistory.length >= 80 ? restOfHistory : history;
+    const shownText = [summaryText, historyText, extraText].join('\n');
+    return {
+      summaryText,
+      historyText,
+      extraText,
+      highlights: (place.highlights || []).filter(
+        (h) =>
+          !/Kaynak:\s*Türkçe Vikipedi/i.test(h) && !shownText.includes(h.slice(h.indexOf(': ') + 2))
+      )
+    };
+  }
+
+  return {
+    summaryText: place.summary,
+    historyText: place.historyText,
+    extraText: '',
+    highlights: (place.highlights || []).filter((h) => !/Kaynak:\s*Türkçe Vikipedi/i.test(h))
+  };
+}
+
+export async function compressImageDataUrl(rawDataUrl, maxDimension = 1280, quality = 0.85) {
+  const img = await loadImageElement(rawDataUrl);
+  const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, width, height);
+  return {
+    imageDataUrl: canvas.toDataURL('image/jpeg', quality),
+    img
+  };
+}
+
+export async function analyzePhotoAutomatically({
+  dataUrl,
+  file = null,
+  source = 'camera',
+  deviceGps = null,
+  deviceLocationReason = '',
+  onProgress = null
+}) {
+  onProgress?.('Fotoğraf verileri ve konum etiketi okunuyor...');
+  const exif = file ? await extractExifFromFile(file) : { gps: null };
+  const { imageDataUrl } = await compressImageDataUrl(dataUrl);
+
+  // ---- 0) Konumu belirle -------------------------------------------------
+  // Öncelik: fotoğrafın kendi GPS etiketi (çekildiği yeri gösterir).
+  // Telefonun canlı konumu YALNIZCA şu an çekilen fotoğraflarda kullanılır;
+  // galeriden seçilen eski bir fotoğrafta kişinin şu anki konumu yanıltıcı olur.
+  let fix = null;
+  let unavailableReason = '';
+  if (exif.gps) {
+    fix = {
+      lat: exif.gps.lat,
+      lon: exif.gps.lon,
+      accuracy: Number.isFinite(exif.gps.accuracy) ? exif.gps.accuracy : DEFAULT_EXIF_ACCURACY_M,
+      source: 'exif'
+    };
+  } else if (source !== 'gallery' && deviceGps) {
+    fix = {
+      lat: deviceGps.lat,
+      lon: deviceGps.lon,
+      accuracy: Number.isFinite(deviceGps.accuracy) ? deviceGps.accuracy : 1000,
+      source: 'device'
+    };
+  }
+  if (fix && !isUsableFix(fix)) {
+    unavailableReason = `alınan konum çok belirsiz (±${formatDistance(fix.accuracy)})`;
+    fix = null;
+  }
+  if (!fix && !unavailableReason) {
+    unavailableReason =
+      source === 'gallery'
+        ? 'galeriden seçilen fotoğrafta GPS etiketi yok (eski fotoğraflarda telefonun şu anki konumu kullanılmaz)'
+        : deviceLocationReason || 'telefonun konumu alınamadı';
+  }
+  const effectiveGps = fix
+    ? { lat: fix.lat, lon: fix.lon, accuracy: Math.round(fix.accuracy), source: fix.source }
+    : null;
+
+  // Her bilinen yerin fotoğrafa uzaklığı; imkânsız uzaklıktakiler elenir
+  const geoById = new Map();
+  const excludeIds = new Set();
+  if (fix) {
+    for (const l of KNOWN_LANDMARKS) {
+      const d = landmarkDistance(l.id, fix);
+      if (!d) continue;
+      geoById.set(l.id, d);
+      if (d.status === 'far') excludeIds.add(l.id);
+    }
+  }
+
+  const finalize = (result, placeTitle = null) => {
+    const check = placeTitle ? checkPlaceAgainstFix(placeTitle, result.placeCoords, fix) : null;
+    let confidence = result.confidence;
+    // Konumla doğrulanamayan eşleşmeler en fazla "orta güven" olarak gösterilir
+    if (!fix && confidence === 'high') confidence = 'medium';
+    return {
+      ...result,
+      confidence,
+      imageDataUrl,
+      source,
+      gps: effectiveGps,
+      locationCheck: buildLocationCheck(fix, unavailableReason, placeTitle, check)
+    };
+  };
+
+  // ---- 1) İsteğe bağlı Gemini Vision (Ayarlar’da anahtar varsa) -----------
+  let geminiRejectedNote = '';
+  const geminiKey = getGeminiApiKey();
+  if (geminiKey) {
+    try {
+      const geminiResult = await analyzeWithGeminiVision(imageDataUrl, geminiKey, fix, onProgress);
+      if (geminiResult) {
+        const named = !geminiResult.isUncertain && !geminiResult.notLandmark;
+        if (!named) return finalize(geminiResult, null);
+        const check = checkPlaceAgainstFix(geminiResult.placeName, geminiResult.placeCoords, fix);
+        if (check && check.status === 'far') {
+          // Gemini’nin önerdiği yer fiziksel olarak imkânsız uzaklıkta → reddet, yerleşik analize geç
+          geminiRejectedNote = `Gemini "${geminiResult.placeName}" önerdi ancak bu yer fotoğrafın çekildiği konuma ${formatDistance(check.distance)} uzakta olduğu için reddedildi. `;
+        } else {
+          return finalize(
+            {
+              ...geminiResult,
+              confidence: check?.status === 'near' ? 'high' : geminiResult.confidence
+            },
+            geminiResult.placeName
+          );
+        }
+      }
+    } catch {
+      // Gemini isteği başarısızsa yerleşik görsel yapay zekâya geç
+    }
+  }
+
+  // ---- 2) Konuma yakın Vikipedi kayıtları (ipucu olarak, körü körüne değil) --
+  let gpsInfo = { locationLabel: '', candidates: [] };
+  if (fix) {
+    onProgress?.('GPS koordinatlarına göre yakın noktalar kontrol ediliyor...');
+    const radius = Math.min(10000, Math.max(1000, Math.round(fix.accuracy * 2 + 500)));
+    gpsInfo = await lookupNearbyGpsCandidates(fix.lat, fix.lon, radius);
+  }
+  const preciseFix = Boolean(fix && fix.accuracy <= 150);
+
+  // Dosya adı ipucu (yalnızca görsel olarak doğrulanırsa kullanılır)
+  const lowerName = turkishLower(file?.name || '');
+  const filenameHint = KNOWN_LANDMARKS.find((item) =>
+    item.keywords.some((kw) => lowerName.includes(kw))
+  );
+
+  // ---- 3) Tarayıcı içi görsel yapay zekâ (CLIP) --------------------------
+  let ranked = null;
+  let clipErrorMsg = '';
+  try {
+    ranked = await classifyImageWithClip(imageDataUrl, gpsInfo.candidates, onProgress, excludeIds);
+  } catch (err) {
+    console.warn('MobileCLIP görsel analiz hatası:', err);
+    clipErrorMsg = err?.message || String(err);
+    ranked = null;
+  }
+
+  const distOf = (c) => {
+    if (typeof c.dist === 'number') return c.dist;
+    const g = geoById.get(c.id);
+    return g ? Math.round(g.distance) : null;
+  };
+
+  if (ranked && ranked.length > 0) {
+    const topOverall = ranked[0];
+    const topNonLandmark = ranked.find((r) => r.kind === 'non_landmark');
+    const topGeneric = ranked.find((r) => r.kind === 'generic');
+    const landmarksAndExtras = ranked.filter(
+      (r) => r.kind === 'landmark' || r.kind === 'extra_candidate'
+    );
+    const topSpecific = landmarksAndExtras[0];
+    const secondSpecific = landmarksAndExtras[1];
+
+    const nonLandmarkSum = ranked
+      .filter((r) => r.kind === 'non_landmark')
+      .reduce((acc, r) => acc + r.prob, 0);
+
+    // A) Tarihi/doğal olmayan fotoğrafları reddet
+    if (
+      topOverall.kind === 'non_landmark' ||
+      nonLandmarkSum >= 0.48 ||
+      (topNonLandmark &&
+        topNonLandmark.prob >= (topSpecific?.prob ?? 0) * 0.9 &&
+        topNonLandmark.prob >= (topGeneric?.prob ?? 0))
+    ) {
+      return finalize(buildNotLandmarkResult(topNonLandmark || topOverall, gpsInfo.locationLabel), null);
+    }
+
+    // Kullanıcının değiştirebileceği aday çipleri (konum uyumlu olanlar)
+    const candidateChips = landmarksAndExtras
+      .slice(0, 4)
+      .filter((c) => c.prob >= 0.04)
+      .map((c) => ({
+        title: c.wikiTitle || c.title,
+        label: c.title,
+        dist: distOf(c)
+      }));
+
+    const notePrefix = geminiRejectedNote;
+
+    // B) Hassas konumda çok yakın (< 250 m) Vikipedi kaydı + görsel teyit
+    const closeGpsVisualMatch = preciseFix
+      ? landmarksAndExtras.find(
+          (r) => r.kind === 'extra_candidate' && typeof r.dist === 'number' && r.dist <= 250 && r.prob >= 0.06
+        )
+      : null;
+    if (closeGpsVisualMatch && (!topSpecific || closeGpsVisualMatch.prob >= topSpecific.prob * 0.4)) {
+      onProgress?.('Konum ve Vikipedi bilgileri doğrulanıyor...');
+      const verified = await buildVerifiedPlaceFromTitle(closeGpsVisualMatch.wikiTitle, {
+        gpsLabel: gpsInfo.locationLabel
+      });
+      return finalize(
+        {
+          ...verified,
+          confidence: 'high',
+          analysisNote: `${notePrefix}GPS konumu (${closeGpsVisualMatch.dist} m) ve görsel analiz ile doğrulandı.`,
+          candidates: candidateChips
+        },
+        closeGpsVisualMatch.wikiTitle
+      );
+    }
+
+    // B2) Fotoğraf bilinen bir yerin hemen yanında çekilmiş ve görüntü bununla çelişmiyor
+    const nearLandmarks = landmarksAndExtras.filter(
+      (r) => r.kind === 'landmark' && geoById.get(r.id)?.status === 'near'
+    );
+    const bestNear = nearLandmarks[0];
+    if (
+      bestNear &&
+      bestNear.prob >= 0.05 &&
+      (!topSpecific || bestNear.prob >= topSpecific.prob * 0.4) &&
+      bestNear.prob >= (topGeneric?.prob ?? 0) * 0.7 &&
+      (nearLandmarks.length === 1 || bestNear.prob >= nearLandmarks[1].prob * 1.2)
+    ) {
+      onProgress?.('Konum ve Vikipedi bilgileri doğrulanıyor...');
+      const verified = await buildVerifiedPlaceFromTitle(bestNear.wikiTitle, {
+        gpsLabel: gpsInfo.locationLabel
+      });
+      return finalize(
+        {
+          ...verified,
+          confidence: 'high',
+          analysisNote: `${notePrefix}Konum (${formatDistance(geoById.get(bestNear.id).distance)}) ve görsel analiz birlikte doğruladı.`,
+          candidates: candidateChips
+        },
+        bestNear.wikiTitle
+      );
+    }
+
+    // C) Görsel olarak yüksek güvenli eşleşme (konumla imkânsız olanlar zaten elendi)
+    const bestBaselineProb = Math.max(
+      topGeneric ? topGeneric.prob : 0,
+      topNonLandmark ? topNonLandmark.prob : 0
+    );
+
+    const matchesFilenameHint =
+      Boolean(filenameHint) &&
+      landmarksAndExtras.slice(0, 3).some((c) => c.id === filenameHint.id && c.prob >= 0.12);
+
+    const confidentLandmark =
+      topSpecific &&
+      ((topSpecific.prob >= 0.28 &&
+        topSpecific.prob >= bestBaselineProb * 1.35 &&
+        topSpecific.prob >= (secondSpecific?.prob ?? 0) * 1.2) ||
+        topSpecific.prob >= 0.48 ||
+        matchesFilenameHint);
+
+    if (confidentLandmark) {
+      const chosen = matchesFilenameHint
+        ? landmarksAndExtras.find((c) => c.id === filenameHint.id) || topSpecific
+        : topSpecific;
+      onProgress?.('Vikipedi üzerinden yer bilgileri doğrulanıyor...');
+      const verified = await buildVerifiedPlaceFromTitle(chosen.wikiTitle || chosen.title, {
+        gpsLabel: gpsInfo.locationLabel
+      });
+      const geoState = geoById.get(chosen.id)?.status;
+      return finalize(
+        {
+          ...verified,
+          confidence: geoState === 'near' || chosen.prob >= 0.45 ? 'high' : 'medium',
+          analysisNote:
+            `${notePrefix}Görsel yapay zekâ eşleşmesi ve Vikipedi doğrulaması (${Math.round(chosen.prob * 100)}% göreli uyum)` +
+            (fix ? ', konumla çelişmiyor.' : '. Konum bilgisi olmadığı için yalnızca görsele dayanıyor; emin değilseniz aşağıdan değiştirebilirsiniz.'),
+          candidates: candidateChips
+        },
+        chosen.wikiTitle || chosen.title
+      );
+    }
+
+    // D) Genel tarihi/doğal sahne — dürüst belirsizlik, uydurma bilgi YOK
+    return finalize(
+      buildUncertainGenericResult(
+        topGeneric,
+        candidateChips,
+        gpsInfo.locationLabel,
+        notePrefix +
+          (fix
+            ? 'Fotoğraf görsel olarak incelendi; konuma uyan yerler arasında yüksek güvenle eşleşen bir yapı bulunamadı.'
+            : 'Fotoğraf görsel olarak incelendi ancak kesin yapı veya yer adı yüksek güvenle doğrulanamadı (konum bilgisi yok veya eşleşme belirsiz).')
+      ),
+      null
+    );
+  }
+
+  // ---- 4) Görsel model yüklenemezse (çevrimdışı vb.) ----------------------
+  if (
+    preciseFix &&
+    gpsInfo.candidates.length > 0 &&
+    typeof gpsInfo.candidates[0].dist === 'number' &&
+    gpsInfo.candidates[0].dist <= 150
+  ) {
+    const verified = await buildVerifiedPlaceFromTitle(gpsInfo.candidates[0].title, {
+      gpsLabel: gpsInfo.locationLabel
+    });
+    return finalize(
+      {
+        ...verified,
+        confidence: 'medium',
+        analysisNote: `Görsel yapay zekâ çevrimdışı kaldı; fotoğrafın ${gpsInfo.candidates[0].dist} m yakınındaki GPS kaydına göre getirildi.`,
+        candidates: gpsInfo.candidates.slice(0, 4).map((c) => ({ title: c.title, label: c.title, dist: c.dist }))
+      },
+      gpsInfo.candidates[0].title
+    );
+  }
+
+  return finalize(
+    buildUncertainGenericResult(
+      null,
+      gpsInfo.candidates.slice(0, 4).map((c) => ({ title: c.title, label: c.title, dist: c.dist })),
+      gpsInfo.locationLabel,
+      `${fix ? 'Görsel' : 'Fotoğrafta konum (GPS) verisi bulunamadı ve görsel'} yapay zekâ modeline erişilemedi${clipErrorMsg ? ` (${clipErrorMsg})` : ''}. Yanlış bilgi vermemek için otomatik yer tahmini yapılmadı.`
+    ),
+    null
+  );
+}
