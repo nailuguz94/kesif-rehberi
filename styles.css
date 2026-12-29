@@ -785,6 +785,8 @@ button, input {
   position: relative;
 }
 
+.detail-photo-wrap:has(> img.hidden) { min-height: 72px; background: var(--surface-soft); }
+
 .detail-photo-wrap img {
   width: 100%;
   max-height: 440px;
@@ -1436,3 +1438,9 @@ button, input {
 @media (max-width: 700px) {
   .detail-layout, .detail-card, .detail-mode-bar { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Yer arama */
+.place-search-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; display: grid; gap: 10px; box-shadow: var(--shadow-soft); }
+.place-search-card > * { min-width: 0; }
+.place-search-card h3 { margin: 0; color: var(--primary); }
+.place-search-card p { margin: 0; color: var(--text-muted); }

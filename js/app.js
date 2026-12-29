@@ -29,6 +29,7 @@ import {
   setGeminiApiKey
 } from './analyzer.js';
 import { EXTRAS_VERSION } from './extras.js';
+import { extractPlaceQuery, loadPlaces, searchLocalPlaces } from './places.js';
 
 const VALID_SPEECH_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 function loadSavedSpeechRate() {
@@ -157,6 +158,13 @@ const el = {
   btnOpenCamera: document.getElementById('btn-open-camera'),
   btnPickGallery: document.getElementById('btn-pick-gallery'),
   btnHomeGoHistory: document.getElementById('btn-home-go-history'),
+  formPlaceSearch: document.getElementById('form-place-search'),
+  placeSearchInput: document.getElementById('place-search-input'),
+  placeSearchHint: document.getElementById('place-search-hint'),
+  placeSearchResults: document.getElementById('place-search-results'),
+  detailPhotoWrap: document.querySelector('.detail-photo-wrap'),
+  detailCorrectionBox: document.getElementById('detail-correction-box'),
+  detailActions: document.querySelector('.detail-actions'),
   inputGalleryFile: document.getElementById('input-gallery-file'),
   inputNativeCamera: document.getElementById('input-native-camera'),
 
@@ -694,14 +702,22 @@ function openPlaceDetail(place, returnTo = 'history') {
   state.previousView = returnTo;
   stopSpeech();
 
-  el.detailPhoto.src = place.imageDataUrl;
+  // Arama ile açılan yerler geçmiş kaydı değildir: fotoğraf düzeltme/silme gösterilmez
+  const isLookup = Boolean(place.isLookup);
+  el.detailCorrectionBox.classList.toggle('hidden', isLookup);
+  el.detailActions.classList.toggle('hidden', isLookup);
+  el.detailPhoto.classList.toggle('hidden', !place.imageDataUrl);
+  if (place.imageDataUrl) el.detailPhoto.src = place.imageDataUrl;
+  else el.detailPhoto.removeAttribute('src');
   el.detailPhoto.alt = place.placeName;
   el.detailCategory.textContent = place.category;
   el.detailTitle.textContent = place.placeName;
 
   const dateStr = new Date(place.capturedAt).toLocaleString('tr-TR');
   const sourceLabel = place.source === 'gallery' ? 'Galeriden Seçildi' : 'Kamerayla Çekildi';
-  el.detailMeta.textContent = `${place.locationLabel} • ${dateStr} • ${sourceLabel}`;
+  el.detailMeta.textContent = isLookup
+    ? [place.locationLabel, place.imageDataUrl ? 'Fotoğraf: Vikipedi' : ''].filter(Boolean).join(' • ')
+    : `${place.locationLabel} • ${dateStr} • ${sourceLabel}`;
 
   // Confidence / Verification banner + candidate chips
   el.detailConfidenceBox.classList.remove('hidden', 'is-uncertain', 'is-not-landmark');
@@ -765,6 +781,80 @@ function openPlaceDetail(place, returnTo = 'history') {
   el.detailFunFact.textContent = place.funFact;
 
   showMainView('detail');
+}
+
+// ---------------- YER ARAMA ----------------
+let placeSearchSession = 0;
+
+function addPlaceResult(title, snippet) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'wiki-result-btn';
+  const t = document.createElement('span');
+  t.className = 'wiki-result-title';
+  t.textContent = title;
+  const s = document.createElement('span');
+  s.className = 'wiki-result-snippet';
+  s.textContent = snippet;
+  btn.append(t, s);
+  btn.addEventListener('click', () => openPlaceLookup(title));
+  el.placeSearchResults.appendChild(btn);
+}
+
+function addPlaceSearchNote(text) {
+  const p = document.createElement('p');
+  p.className = 'wiki-result-snippet';
+  p.textContent = text;
+  el.placeSearchResults.appendChild(p);
+  return p;
+}
+
+async function runPlaceSearch() {
+  const question = el.placeSearchInput.value.trim();
+  if (!question) {
+    showToast('Lütfen sormak istediğiniz yerin adını yazın.');
+    return;
+  }
+  placeSearchSession += 1;
+  const session = placeSearchSession;
+  el.placeSearchResults.innerHTML = '';
+  el.placeSearchResults.classList.remove('hidden');
+  const loading = addPlaceSearchNote('Aranıyor...');
+
+  // Vikipedi araması, veri tabanında olmayan yerlerin de bulunmasını sağlar
+  const wikiSearch = searchWikipediaPlaces(extractPlaceQuery(question));
+  const local = await searchLocalPlaces(question, 6).catch(() => []);
+  if (session !== placeSearchSession) return;
+  for (const p of local) addPlaceResult(p.title, [p.desc, p.region].filter(Boolean).join(' • '));
+
+  const wiki = await wikiSearch;
+  if (session !== placeSearchSession) return;
+  loading.remove();
+  const known = new Set(local.map((p) => p.title));
+  const others = wiki.filter((w) => !known.has(w.title)).slice(0, local.length ? 4 : 6);
+  if (others.length) {
+    addPlaceSearchNote(local.length ? 'Vikipedi’de bulunan diğer sonuçlar:' : 'Vikipedi’de bulunan sonuçlar:');
+    for (const w of others) addPlaceResult(w.title, w.snippet);
+  }
+  if (!local.length && !others.length) {
+    addPlaceSearchNote('Eşleşen yer bulunamadı. İnternet bağlantınızı kontrol edin veya daha kısa bir ad deneyin.');
+  }
+}
+
+async function openPlaceLookup(title) {
+  showToast(`"${title}" bilgileri getiriliyor...`);
+  try {
+    const place = await buildVerifiedPlaceFromTitle(title, {
+      id: `lookup:${title}`,
+      isLookup: true,
+      source: 'lookup',
+      capturedAt: new Date().toISOString()
+    });
+    if (state.activeView !== 'home') return;
+    openPlaceDetail({ ...place, analysisNote: '' }, 'home');
+  } catch {
+    showToast('Yer bilgileri alınamadı. İnternet bağlantınızı kontrol edin.');
+  }
 }
 
 async function applyVerifiedPlaceTitle(title) {
@@ -1721,7 +1811,7 @@ el.btnDetailModeDetailed.addEventListener('click', async () => {
       return;
     }
     const enriched = { ...p, extendedDetails: text, extrasVersion: complete ? EXTRAS_VERSION : 0 };
-    const saved = await savePlace(enriched);
+    const saved = p.isLookup ? enriched : await savePlace(enriched);
     if (state.selectedPlace?.id === saved.id) {
       state.selectedPlace = saved;
       await refreshPlaces();
@@ -1736,6 +1826,19 @@ el.btnDetailModeDetailed.addEventListener('click', async () => {
     showNote('Ek bilgiler şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
   }
 });
+
+el.formPlaceSearch.addEventListener('submit', (e) => {
+  e.preventDefault();
+  el.placeSearchInput.blur();
+  runPlaceSearch();
+});
+
+loadPlaces()
+  .then(({ places }) => {
+    el.placeSearchHint.textContent =
+      `Kayıtlı ${places.length.toLocaleString('tr-TR')} yer arasında ve Vikipedi’de arayın; fotoğraf gerekmez.`;
+  })
+  .catch(() => {});
 
 el.formDetailWikiSearch.addEventListener('submit', async (e) => {
   e.preventDefault();

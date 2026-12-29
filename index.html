@@ -317,6 +317,21 @@
             <input id="input-native-camera" type="file" accept="image/*" capture="environment" class="sr-only" />
           </div>
 
+          <div class="place-search-card">
+            <h3><label for="place-search-input">Bir tarihi yer sorun</label></h3>
+            <p id="place-search-hint">Fotoğraf çekmeden de istediğiniz yerin bilgisini açabilirsiniz.</p>
+            <form id="form-place-search" class="correction-search-row">
+              <input
+                id="place-search-input"
+                type="search"
+                placeholder="Örn: Ani Harabeleri nerede?"
+                autocomplete="off"
+              />
+              <button id="btn-place-search" type="submit" class="btn btn-primary">🔍 Ara</button>
+            </form>
+            <div id="place-search-results" class="wiki-results hidden" aria-live="polite"></div>
+          </div>
+
           <div class="quick-history-banner">
             <div>
               <h3>Gezdiğiniz Yerler</h3>

@@ -6,11 +6,12 @@ import {
   removeRepeated,
   splitSentences
 } from './extras.js';
+import { findPlaceRecord, foldText, loadPlaces } from './places.js';
 
 const GEMINI_KEY_STORAGE = 'kesif_gemini_api_key';
 const TRANSFORMERS_CDN =
   'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
-const CLIP_MODEL_ID = 'Xenova/clip-vit-base-patch32';
+const CLIP_MODEL_ID = 'Xenova/clip-vit-base-patch16';
 
 // Curated landmarks with rich visual prompts for CLIP + verified Turkish metadata
 const KNOWN_LANDMARKS = [
@@ -631,7 +632,11 @@ const NON_LANDMARK_LABELS = [
   }
 ];
 
-let clipClassifierPromise = null;
+let transformersPromise = null;
+let visionModelPromise = null;
+let textModelPromise = null;
+let promptVectorsPromise = null;
+let placeVectorsPromise = null;
 let cachedStaticPrompts = null;
 
 // ---------------------------------------------------------------------------
@@ -1051,6 +1056,7 @@ export async function fetchWikipediaSummary(title) {
     extract: stripUrlsAndClean(fallbackExtract || parsed.leadText),
     leadText: parsed.leadText || stripUrlsAndClean(fallbackExtract),
     sections: parsed.bodySections,
+    thumbnail: summaryData?.thumbnail?.source || '',
     coordinates:
       summaryData?.coordinates && Number.isFinite(summaryData.coordinates.lat)
         ? { lat: summaryData.coordinates.lat, lon: summaryData.coordinates.lon }
@@ -1058,13 +1064,11 @@ export async function fetchWikipediaSummary(title) {
   };
 }
 
+// Yalnızca tam ad eşleşir: "Galata Köprüsü" Galata Kulesi, "Bursa Saat Kulesi" İzmir Saat Kulesi sayılmamalı
 function findKnownLandmarkByName(name) {
-  const lower = turkishLower(name);
-  return KNOWN_LANDMARKS.find(
-    (item) =>
-      turkishLower(item.placeName) === lower ||
-      turkishLower(item.wikiTitle) === lower ||
-      item.keywords.some((kw) => lower.includes(kw))
+  const key = foldText(name);
+  return KNOWN_LANDMARKS.find((item) =>
+    [item.placeName, item.wikiTitle, ...item.keywords].some((n) => foldText(n) === key)
   );
 }
 
@@ -1180,12 +1184,14 @@ export async function buildExtraDetails(place) {
 
 export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
   const known = findKnownLandmarkByName(title);
-  const wikiTitle = known?.wikiTitle || title;
+  const record = await findPlaceRecord(known?.wikiTitle || title);
+  const wikiTitle = known?.wikiTitle || record?.title || title;
   const wiki = await fetchWikipediaSummary(wikiTitle);
 
-  const placeName = known?.placeName || wiki?.title || title;
+  const placeName = known?.placeName || wiki?.title || record?.title || title;
   const locationLabel =
     known?.locationLabel ||
+    record?.region ||
     existingPlace.gpsLabel ||
     (wiki?.description ? wiki.description : 'Doğrulanmış Konum / Kayıt');
 
@@ -1194,7 +1200,10 @@ export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
 
   const summary = lead
     ? takeSentences(lead, 2)
-    : known?.shortSummary || `${placeName} hakkında derlenmiş rehber bilgisi.`;
+    : known?.shortSummary ||
+      (record?.desc
+        ? `${placeName}: ${record.desc.replace(/[.…]+$/, '')}. Ayrıntılı bilgi için internet bağlantısı gerekir.`
+        : `${placeName} hakkında derlenmiş rehber bilgisi.`);
 
   // Normal view historyText: clear intro + first history/main section (up to ~1400 chars)
   const firstSection = sections[0];
@@ -1232,10 +1241,12 @@ export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
   const knownGeo = known ? LANDMARK_GEO[known.id] : null;
   const placeCoords = knownGeo
     ? { lat: knownGeo.points[0][0], lon: knownGeo.points[0][1] }
-    : wiki?.coordinates || null;
+    : wiki?.coordinates ||
+      (Number.isFinite(record?.lat) ? { lat: record.lat, lon: record.lon } : null);
 
   return {
     ...existingPlace,
+    ...(existingPlace.isLookup ? { imageDataUrl: wiki?.thumbnail || '' } : {}),
     placeName,
     placeCoords,
     category: known?.category || 'Doğrulanmış Tarihi / Doğal Alan',
@@ -1310,9 +1321,21 @@ async function lookupNearbyGpsCandidates(lat, lon, radiusM = 1000) {
   return { locationLabel, candidates };
 }
 
-async function loadClipClassifier(onProgress) {
-  if (!clipClassifierPromise) {
-    clipClassifierPromise = (async () => {
+const EMBED_DIM = 512;
+// CLIP'in kendi ölçeği (logit_scale)
+const CLIP_LOGIT_SCALE = 100;
+// Konum biliniyorsa veri tabanındaki yerlerden yalnızca bu yakınlıktakiler aday olur
+const DATABASE_PLACE_RADIUS_M = 800;
+// Konum yokken yer adı ancak çok belirgin bir eşleşmede kesin yazılır; 907 fotoğraflık
+// ölçümde gevşek eşik (0.28) bilinmeyen yapılara sık sık yanlış ad veriyordu.
+const MATCH_RULES = {
+  withLocation: { prob: 0.28, overSecond: 1.2, overBaseline: 1.35, sure: 0.48 },
+  withoutLocation: { prob: 0.7, overSecond: 3, overBaseline: 2, sure: 0.8 }
+};
+
+async function loadTransformers(onProgress) {
+  if (!transformersPromise) {
+    transformersPromise = (async () => {
       onProgress?.('Yapay zekâ görsel tanıma motoru hazırlanıyor...');
       const tf = await import(TRANSFORMERS_CDN);
       tf.env.allowLocalModels = false;
@@ -1321,103 +1344,224 @@ async function loadClipClassifier(onProgress) {
         tf.env.backends.onnx.wasm.numThreads = 1;
         tf.env.backends.onnx.wasm.proxy = false;
       }
-
-      const progressTracker = {};
-      const handleProgress = (info) => {
-        if (!info || !onProgress) return;
-        if (info.status === 'progress' && typeof info.progress === 'number') {
-          progressTracker[info.file || 'model'] = info.progress;
-          const vals = Object.values(progressTracker);
-          const avg = Math.round(vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length));
-          onProgress(`Yapay zekâ görsel modeli indiriliyor (ilk kullanımda %${avg})...`);
-        }
-      };
-
-      const classifier = await tf.pipeline('zero-shot-image-classification', CLIP_MODEL_ID, {
-        dtype: 'q8',
-        device: 'wasm',
-        progress_callback: handleProgress
-      });
-
-      return classifier;
+      return tf;
     })().catch((err) => {
-      clipClassifierPromise = null;
+      transformersPromise = null;
+      throw err;
+    });
+  }
+  return transformersPromise;
+}
+
+function modelOptions(onProgress) {
+  const progressTracker = {};
+  return {
+    dtype: 'q8',
+    device: 'wasm',
+    progress_callback: (info) => {
+      if (!info || !onProgress) return;
+      if (info.status === 'progress' && typeof info.progress === 'number') {
+        progressTracker[info.file || 'model'] = info.progress;
+        const vals = Object.values(progressTracker);
+        const avg = Math.round(vals.reduce((x, y) => x + y, 0) / Math.max(1, vals.length));
+        onProgress(`Yapay zekâ görsel modeli indiriliyor (ilk kullanımda %${avg})...`);
+      }
+    }
+  };
+}
+
+async function loadVisionModel(onProgress) {
+  if (!visionModelPromise) {
+    visionModelPromise = (async () => {
+      const tf = await loadTransformers(onProgress);
+      const [processor, model] = await Promise.all([
+        tf.AutoProcessor.from_pretrained(CLIP_MODEL_ID),
+        tf.CLIPVisionModelWithProjection.from_pretrained(CLIP_MODEL_ID, modelOptions(onProgress))
+      ]);
+      return { tf, processor, model };
+    })().catch((err) => {
+      visionModelPromise = null;
       throw new Error(`Model yükleme hatası: ${err?.message || err}`);
     });
   }
-  return clipClassifierPromise;
+  return visionModelPromise;
 }
 
-async function classifyImageWithClip(dataUrl, extraCandidates = [], onProgress = null, excludeIds = null) {
-  const classifier = await loadClipClassifier(onProgress);
-  onProgress?.('Fotoğraf içeriği yapay zekâ ile inceleniyor...');
-
-  if (!cachedStaticPrompts) {
-    cachedStaticPrompts = [
-      ...KNOWN_LANDMARKS.map((l) => ({
-        id: l.id,
-        kind: 'landmark',
-        title: l.placeName,
-        wikiTitle: l.wikiTitle,
-        prompt: l.visualPrompt,
-        meta: l
-      })),
-      ...GENERIC_SCENE_LABELS.map((g) => ({
-        id: g.id,
-        kind: 'generic',
-        title: g.title,
-        prompt: g.visualPrompt,
-        meta: g
-      })),
-      ...NON_LANDMARK_LABELS.map((n) => ({
-        id: n.id,
-        kind: 'non_landmark',
-        title: n.subjectLabel,
-        prompt: n.visualPrompt,
-        meta: n
-      }))
-    ];
-  }
-
-  // Konuma göre imkânsız uzaklıktaki yerler hiç aday yapılmaz
-  const allItems = excludeIds && excludeIds.size > 0
-    ? cachedStaticPrompts.filter((item) => !excludeIds.has(item.id))
-    : [...cachedStaticPrompts];
-  if (extraCandidates.length > 0) {
-    const cleanExtra = extraCandidates.filter(
-      (c) => !allItems.some((item) => turkishLower(item.title) === turkishLower(c.title))
-    );
-    cleanExtra.forEach((c, idx) => {
-      allItems.push({
-        id: `extra_${idx}`,
-        kind: 'extra_candidate',
-        title: c.title,
-        wikiTitle: c.title,
-        dist: c.dist ?? null,
-        source: c.source || 'gps',
-        prompt: `a photograph of ${c.title}, a landmark, historic building, or natural attraction`,
-        meta: c
-      });
+// Metin modeli yalnızca listede olmayan, konuma yakın Vikipedi kayıtları için gerekir
+async function loadTextModel(onProgress) {
+  if (!textModelPromise) {
+    textModelPromise = (async () => {
+      const tf = await loadTransformers(onProgress);
+      const [tokenizer, model] = await Promise.all([
+        tf.AutoTokenizer.from_pretrained(CLIP_MODEL_ID),
+        tf.CLIPTextModelWithProjection.from_pretrained(CLIP_MODEL_ID, modelOptions(onProgress))
+      ]);
+      return { tokenizer, model };
+    })().catch((err) => {
+      textModelPromise = null;
+      throw err;
     });
   }
+  return textModelPromise;
+}
 
-  const promptMap = new Map(allItems.map((item) => [item.prompt, item]));
-  const results = await classifier(
-    dataUrl,
-    allItems.map((item) => item.prompt)
+async function fetchVectors(name) {
+  const res = await fetch(new URL(`../data/${name}`, import.meta.url));
+  if (!res.ok) throw new Error(`${name} ${res.status}`);
+  return new Int8Array(await res.arrayBuffer());
+}
+
+function loadPromptVectors() {
+  if (!promptVectorsPromise) {
+    promptVectorsPromise = Promise.all([
+      fetchVectors('prompts.bin'),
+      fetch(new URL('../data/prompts.json', import.meta.url)).then((r) => r.json())
+    ])
+      .then(([vectors, ids]) => ({ vectors, order: new Map(ids.map((id, i) => [id, i])) }))
+      .catch((err) => {
+        promptVectorsPromise = null;
+        throw err;
+      });
+  }
+  return promptVectorsPromise;
+}
+
+function loadPlaceVectors() {
+  if (!placeVectorsPromise) {
+    placeVectorsPromise = Promise.all([fetchVectors('places.bin'), loadPlaces()])
+      .then(([vectors, { places }]) => ({ vectors, places }))
+      .catch((err) => {
+        placeVectorsPromise = null;
+        throw err;
+      });
+  }
+  return placeVectorsPromise;
+}
+
+// Vektörler int8 olarak saklanır; burada kosinüs benzerliği hesaplanır
+export function cosineInt8(query, vectors, row) {
+  let dot = 0;
+  let norm = 0;
+  const off = row * EMBED_DIM;
+  for (let i = 0; i < EMBED_DIM; i += 1) {
+    const v = vectors[off + i];
+    dot += query[i] * v;
+    norm += v * v;
+  }
+  return dot / (Math.sqrt(norm) || 1);
+}
+
+async function embedImage(dataUrl, onProgress) {
+  const { tf, processor, model } = await loadVisionModel(onProgress);
+  onProgress?.('Fotoğraf içeriği yapay zekâ ile inceleniyor...');
+  const image = await tf.RawImage.read(dataUrl);
+  const { image_embeds: embeds } = await model(await processor(image));
+  return l2Normalize(embeds.data);
+}
+
+function staticPrompts() {
+  if (!cachedStaticPrompts) {
+    cachedStaticPrompts = [
+      ...KNOWN_LANDMARKS.map((l) => ({ id: l.id, kind: 'landmark', title: l.placeName, wikiTitle: l.wikiTitle, meta: l })),
+      ...GENERIC_SCENE_LABELS.map((g) => ({ id: g.id, kind: 'generic', title: g.title, meta: g })),
+      ...NON_LANDMARK_LABELS.map((n) => ({ id: n.id, kind: 'non_landmark', title: n.subjectLabel, meta: n }))
+    ];
+  }
+  return cachedStaticPrompts;
+}
+
+async function classifyImageWithClip(imageVec, extraCandidates = [], onProgress = null, excludeIds = null, fix = null) {
+  const { vectors, order } = await loadPromptVectors();
+  // Konuma göre imkânsız uzaklıktaki yerler hiç aday yapılmaz
+  const items = staticPrompts()
+    .filter((item) => !excludeIds?.has(item.id))
+    .map((item) => ({ ...item, sim: cosineInt8(imageVec, vectors, order.get(item.id)) }));
+
+  // Veri tabanındaki, görsel tarifi hazır yerler
+  try {
+    const { vectors: placeVectors, places } = await loadPlaceVectors();
+    items.push(...placeVectorItems(imageVec, placeVectors, places, fix));
+  } catch (err) {
+    console.warn('Yer veri tabanı yüklenemedi, temel listeyle devam ediliyor:', err);
+  }
+
+  const cleanExtra = extraCandidates.filter(
+    (c) => !items.some((item) => [item.title, item.wikiTitle].some((t) => t && foldText(t) === foldText(c.title)))
   );
+  if (cleanExtra.length > 0) {
+    try {
+      const { tokenizer, model } = await loadTextModel(onProgress);
+      const texts = cleanExtra.map((c) =>
+        `a photograph of ${c.title}, a landmark, historic building, or natural attraction`
+      );
+      const { text_embeds: embeds } = await model(tokenizer(texts, { padding: true, truncation: true }));
+      cleanExtra.forEach((c, idx) => {
+        const vec = l2Normalize(embeds.data.slice(idx * EMBED_DIM, (idx + 1) * EMBED_DIM));
+        items.push({
+          id: `extra_${idx}`,
+          kind: 'extra_candidate',
+          title: c.title,
+          wikiTitle: c.title,
+          dist: c.dist ?? null,
+          source: c.source || 'gps',
+          meta: c,
+          sim: cosineDot(imageVec, vec)
+        });
+      });
+    } catch (err) {
+      console.warn('Yakındaki yerlerin metin karşılaştırması yapılamadı:', err);
+    }
+  }
 
-  return results
-    .map((r) => {
-      const item = promptMap.get(r.label);
-      if (!item) return null;
-      return {
-        ...item,
-        prob: r.score
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.prob - a.prob);
+  const probs = softmaxScaled(items.map((i) => i.sim), CLIP_LOGIT_SCALE);
+  return items.map((item, i) => ({ ...item, prob: probs[i] })).sort((a, b) => b.prob - a.prob);
+}
+
+/**
+ * Veri tabanındaki yerlerin görsel tarifleriyle benzerlik.
+ * Konum biliniyorsa yalnızca oradan görülebilecek yerler karşılaştırılır.
+ */
+export function placeVectorItems(imageVec, vectors, places, fix = null) {
+  const builtin = new Set(KNOWN_LANDMARKS.map((l) => foldText(l.wikiTitle)));
+  const out = [];
+  for (const p of places) {
+    if (p.vec < 0 || builtin.has(p.names[0])) continue;
+    let dist = null;
+    if (fix && Number.isFinite(p.lat)) {
+      dist = Math.round(haversineMeters(fix.lat, fix.lon, p.lat, p.lon));
+      if (dist > DATABASE_PLACE_RADIUS_M + toleranceFor(fix)) continue;
+    } else if (fix) {
+      continue;
+    }
+    out.push({
+      id: `place_${p.idx}`,
+      kind: 'extra_candidate',
+      title: p.title,
+      wikiTitle: p.title,
+      dist,
+      source: 'veritabani',
+      meta: p,
+      sim: cosineInt8(imageVec, vectors, p.vec)
+    });
+  }
+  return out;
+}
+
+// Vikipedi'nin yakındaki kayıtlarına veri tabanındaki yakın yerleri ekler
+async function addNearbyDatabasePlaces(candidates, fix, radiusM) {
+  try {
+    const { places } = await loadPlaces();
+    const have = new Set(candidates.map((c) => foldText(c.title)));
+    const near = places
+      .filter((p) => p.vec < 0 && Number.isFinite(p.lat) && !have.has(p.names[0]))
+      .map((p) => ({ title: p.title, dist: Math.round(haversineMeters(fix.lat, fix.lon, p.lat, p.lon)), source: 'veritabani' }))
+      .filter((c) => c.dist <= radiusM)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 6);
+    return [...candidates, ...near];
+  } catch {
+    return candidates;
+  }
 }
 
 async function analyzeWithGeminiVision(dataUrl, apiKey, gps, onProgress) {
@@ -1775,6 +1919,7 @@ export async function analyzePhotoAutomatically({
     onProgress?.('GPS koordinatlarına göre yakın noktalar kontrol ediliyor...');
     const radius = Math.min(10000, Math.max(1000, Math.round(fix.accuracy * 2 + 500)));
     gpsInfo = await lookupNearbyGpsCandidates(fix.lat, fix.lon, radius);
+    gpsInfo.candidates = await addNearbyDatabasePlaces(gpsInfo.candidates, fix, radius);
   }
   const preciseFix = Boolean(fix && fix.accuracy <= 150);
 
@@ -1788,7 +1933,8 @@ export async function analyzePhotoAutomatically({
   let ranked = null;
   let clipErrorMsg = '';
   try {
-    ranked = await classifyImageWithClip(imageDataUrl, gpsInfo.candidates, onProgress, excludeIds);
+    const imageVec = await embedImage(imageDataUrl, onProgress);
+    ranked = await classifyImageWithClip(imageVec, gpsInfo.candidates, onProgress, excludeIds, fix);
   } catch (err) {
     console.warn('MobileCLIP görsel analiz hatası:', err);
     clipErrorMsg = err?.message || String(err);
@@ -1828,8 +1974,8 @@ export async function analyzePhotoAutomatically({
 
     // Kullanıcının değiştirebileceği aday çipleri (konum uyumlu olanlar)
     const candidateChips = landmarksAndExtras
-      .slice(0, 4)
-      .filter((c) => c.prob >= 0.04)
+      .slice(0, 5)
+      .filter((c, i) => (fix ? c.prob >= 0.04 : i < 3 || c.prob >= 0.02))
       .map((c) => ({
         title: c.wikiTitle || c.title,
         label: c.title,
@@ -1897,12 +2043,13 @@ export async function analyzePhotoAutomatically({
       Boolean(filenameHint) &&
       landmarksAndExtras.slice(0, 3).some((c) => c.id === filenameHint.id && c.prob >= 0.12);
 
+    const rule = fix ? MATCH_RULES.withLocation : MATCH_RULES.withoutLocation;
     const confidentLandmark =
       topSpecific &&
-      ((topSpecific.prob >= 0.28 &&
-        topSpecific.prob >= bestBaselineProb * 1.35 &&
-        topSpecific.prob >= (secondSpecific?.prob ?? 0) * 1.2) ||
-        topSpecific.prob >= 0.48 ||
+      ((topSpecific.prob >= rule.prob &&
+        topSpecific.prob >= bestBaselineProb * rule.overBaseline &&
+        topSpecific.prob >= (secondSpecific?.prob ?? 0) * rule.overSecond) ||
+        topSpecific.prob >= rule.sure ||
         matchesFilenameHint);
 
     if (confidentLandmark) {
@@ -1936,7 +2083,7 @@ export async function analyzePhotoAutomatically({
         notePrefix +
           (fix
             ? 'Fotoğraf görsel olarak incelendi; konuma uyan yerler arasında yüksek güvenle eşleşen bir yapı bulunamadı.'
-            : 'Fotoğraf görsel olarak incelendi ancak kesin yapı veya yer adı yüksek güvenle doğrulanamadı (konum bilgisi yok veya eşleşme belirsiz).')
+            : 'Fotoğrafta konum bilgisi olmadığı için yerin adından emin olunamadı. Aşağıdaki en benzer yerlerden doğru olanı seçebilir veya adını yazarak arayabilirsiniz.')
       ),
       null
     );
