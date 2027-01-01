@@ -6,7 +6,7 @@ import {
   removeRepeated,
   splitSentences
 } from './extras.js';
-import { findPlaceRecord, foldText, loadPlaces } from './places.js';
+import { findPlaceRecord, foldText, listProvinces, loadPlaces } from './places.js';
 
 const GEMINI_KEY_STORAGE = 'kesif_gemini_api_key';
 const TRANSFORMERS_CDN =
@@ -419,96 +419,6 @@ const KNOWN_LANDMARKS = [
     visitTip: 'Troya Ören Yeri’nin hemen girişindeki Troya Müzesi’ni de gezi planınıza ekleyin.',
     bestTime: 'İlkbahar ve sonbahar',
     funFact: 'Troya antik kentinde üst üste dokuz farklı tarihsel yerleşim katmanı tespit edilmiştir.'
-  },
-  {
-    id: 'eyfel',
-    wikiTitle: 'Eyfel Kulesi',
-    keywords: ['eyfel', 'eiffel'],
-    visualPrompt:
-      'a photograph of the Eiffel Tower in Paris, tall wrought-iron lattice tower rising above park trees and Parisian buildings',
-    placeName: 'Eyfel Kulesi',
-    category: 'Tarihi Anıt ve Simge Yapı',
-    locationLabel: 'Paris, Fransa',
-    shortSummary:
-      '1889 Paris Dünya Fuarı için Gustave Eiffel tarafından inşa edilen, dünyanın en tanınan demir kafes kulesi.',
-    visitTip: 'Trocadéro Meydanı’ndan kulenin tamamını geniş açıyla fotoğraflayabilirsiniz.',
-    bestTime: 'Sabah veya gün batımı',
-    funFact: 'Sıcak yaz günlerinde demir genleşmesi nedeniyle kulenin boyu birkaç santimetre uzayabilir.'
-  },
-  {
-    id: 'kolezyum',
-    wikiTitle: 'Kolezyum',
-    keywords: ['kolezyum', 'colosseum'],
-    visualPrompt:
-      'a photograph of the Roman Colosseum oval ancient stone and travertine amphitheatre with rows of arched openings in Rome',
-    placeName: 'Kolezyum (Colosseum)',
-    category: 'Tarihi Antik Arena',
-    locationLabel: 'Roma, İtalya',
-    shortSummary:
-      'M.S. 80 yılında tamamlanan, Roma İmparatorluğu’nun en büyük antik amfitiyatrosu.',
-    visitTip: 'İç mekâna giriş için biletinizi önceden ayırtmanız bekleme süresini azaltır.',
-    bestTime: 'Sabah erken saatler',
-    funFact: 'Antik dönemde yaklaşık 50 bin ila 80 bin izleyici alabiliyordu.'
-  },
-  {
-    id: 'pisa',
-    wikiTitle: 'Pisa Kulesi',
-    keywords: ['pisa'],
-    visualPrompt:
-      'a photograph of the Leaning Tower of Pisa tilted cylindrical white marble bell tower with stacked arched colonnades on green lawn',
-    placeName: 'Pisa Kulesi',
-    category: 'Tarihi Çan Kulesi',
-    locationLabel: 'Pisa, İtalya',
-    shortSummary:
-      'Yumuşak zemin nedeniyle eğik duruşuyla dünyaca ünlenen 12. yüzyıl Romanesk mermer çan kulesi.',
-    visitTip: 'Mucizeler Meydanı’ndaki Katedral ve Vaftizhane yapılarını da birlikte görebilirsiniz.',
-    bestTime: 'Sabah saatleri',
-    funFact: 'Kule inşa edilmeye başlandığı ilk yıllarda dahi zemindeki çökme nedeniyle eğilmeye başlamıştır.'
-  },
-  {
-    id: 'tac_mahal',
-    wikiTitle: 'Tac Mahal',
-    keywords: ['tac mahal', 'taj mahal'],
-    visualPrompt:
-      'a photograph of the Taj Mahal in Agra India, symmetrical white marble mausoleum with onion dome, four minarets, and reflecting pool',
-    placeName: 'Tac Mahal',
-    category: 'Tarihi Anıt ve Dünya Mirası',
-    locationLabel: 'Agra, Hindistan',
-    shortSummary:
-      'Babür İmparatoru Şah Cihan tarafından 17. yüzyılda beyaz mermerden yaptırılan anıt mezar ve dünya mirası.',
-    visitTip: 'Gün doğumunda beyaz mermerin pembe-altın tonlara büründüğü saatler en etkileyicidir.',
-    bestTime: 'Gün doğumu',
-    funFact: 'Dört minare, olası bir depremde ana türbenin üzerine devrilmemesi için hafifçe dışa eğimli inşa edilmiştir.'
-  },
-  {
-    id: 'piramitler',
-    wikiTitle: 'Gize Piramitleri',
-    keywords: ['piramit', 'pyramid', 'giza', 'gize'],
-    visualPrompt:
-      'a photograph of the Great Pyramids of Giza ancient Egyptian stone pyramids rising from desert sand',
-    placeName: 'Gize Piramitleri',
-    category: 'Antik Anıt ve Dünya Mirası',
-    locationLabel: 'Gize, Mısır',
-    shortSummary:
-      'Antik Dünyanın Yedi Harikası’ndan günümüze ulaşabilen tek eser olan Mısır firavun mezar piramitleri.',
-    visitTip: 'Çöl güneşi kuvvetli olduğu için su, şapka ve güneş gözlüğü almanız gerekir.',
-    bestTime: 'Sabah erken veya öğleden sonra geç',
-    funFact: 'Büyük Keops Piramidi yaklaşık 2,3 milyon kireçtaşı bloğunun bir araya getirilmesiyle inşa edilmiştir.'
-  },
-  {
-    id: 'akropolis',
-    wikiTitle: 'Atina Akropolisi',
-    keywords: ['akropolis', 'acropolis', 'parthenon'],
-    visualPrompt:
-      'a photograph of the Parthenon temple ruins on the rocky Acropolis hill in Athens Greece with Doric marble columns',
-    placeName: 'Atina Akropolisi ve Parthenon',
-    category: 'Tarihi Antik Alan',
-    locationLabel: 'Atina, Yunanistan',
-    shortSummary:
-      'M.Ö. 5. yüzyıldan kalma Parthenon Tapınağı ve klasik dönem antik Yunan mimarisi kalıntıları.',
-    visitTip: 'Mermer kaygan olabileceği için tutuşu iyi ayakkabılar giymeniz önerilir.',
-    bestTime: 'Sabah açılış veya gün batımı öncesi',
-    funFact: 'Parthenon sütunları görsel perspektifi kusursuz göstermek için milimetrik kavislerle yontulmuştur.'
   }
 ];
 
@@ -636,7 +546,8 @@ let transformersPromise = null;
 let visionModelPromise = null;
 let textModelPromise = null;
 let promptVectorsPromise = null;
-let placeVectorsPromise = null;
+let recognizerPromise = null;
+let lastEmbedding = null;
 let cachedStaticPrompts = null;
 
 // ---------------------------------------------------------------------------
@@ -675,12 +586,6 @@ const LANDMARK_GEO = {
   canakkale_abide: { points: [[40.050278, 26.219167]], near: 300, view: 5000 },
   // Çanakkale Kordon’daki film atı + Troya ören yerindeki ahşap at
   truva_ati: { points: [[40.152, 26.406], [39.9575, 26.238889]], near: 400, view: 1500 },
-  eyfel: { points: [[48.858333, 2.294444]], near: 500, view: 8000 },
-  kolezyum: { points: [[41.890278, 12.492222]], near: 300, view: 2000 },
-  pisa: { points: [[43.723056, 10.396667]], near: 300, view: 2000 },
-  tac_mahal: { points: [[27.175, 78.041944]], near: 800, view: 4000 },
-  piramitler: { points: [[29.976111, 31.132778]], near: 2000, view: 10000 },
-  akropolis: { points: [[37.971667, 23.726111]], near: 500, view: 5000 }
 };
 
 // Bilinen listede olmayan (Vikipedi/Gemini’den gelen) yerler için varsayılan yarıçaplar
@@ -921,18 +826,30 @@ function decodeHtmlEntities(text) {
   }
 }
 
+const inTurkeyBox = (lat, lon) => lat > 35.8 && lat < 42.2 && lon > 25.6 && lon < 44.9;
+
+/** Vikipedi'de arar; yalnızca Türkiye'deki yerleri döndürür. */
 export async function searchWikipediaPlaces(query) {
   const clean = (query || '').trim();
   if (!clean) return [];
   const url =
-    `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}` +
-    `&srlimit=6&utf8=1&format=json&origin=*`;
-  const data = await fetchWithTimeout(url, {}, 5500);
-  const results = data?.query?.search || [];
-  return results.map((item) => ({
-    title: decodeHtmlEntities(item.title),
-    snippet: decodeHtmlEntities(String(item.snippet || '').replace(/<[^>]+>/g, ''))
-  }));
+    `https://tr.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean)}` +
+    '&gsrlimit=12&prop=extracts|coordinates&exintro=1&explaintext=1&exchars=300&exlimit=max&colimit=max&format=json&origin=*';
+  const [data, provinces] = await Promise.all([
+    fetchWithTimeout(url, {}, 5500),
+    listProvinces().catch(() => [])
+  ]);
+  const words = ['turkiye', ...provinces.map(foldText)];
+  return Object.values(data?.query?.pages || {})
+    .sort((a, b) => a.index - b.index)
+    .filter((page) => {
+      const text = ` ${foldText(`${page.title} ${page.extract || ''}`)} `;
+      const mentions = words.some((w) => text.includes(` ${w}`));
+      const c = page.coordinates?.[0];
+      return c ? inTurkeyBox(c.lat, c.lon) && mentions : mentions;
+    })
+    .slice(0, 6)
+    .map((page) => ({ title: page.title, snippet: stripUrlsAndClean(page.extract || '').slice(0, 180) }));
 }
 
 const IGNORED_WIKI_SECTIONS = new Set([
@@ -1186,9 +1103,16 @@ export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
   const known = findKnownLandmarkByName(title);
   const record = await findPlaceRecord(known?.wikiTitle || title);
   const wikiTitle = known?.wikiTitle || record?.title || title;
-  const wiki = await fetchWikipediaSummary(wikiTitle);
+  let wiki = await fetchWikipediaSummary(wikiTitle);
+  // Sayfa eski adıyla kayıtlı olabilir
+  for (const alias of wiki || !record ? [] : record.aliases.slice(0, 2)) {
+    wiki = await fetchWikipediaSummary(alias);
+    if (wiki) break;
+  }
+  // Az bilinen yerlerde aynı adlı başka bir yerin sayfası gelebilir; il metinde geçmiyorsa kullanılmaz
+  if (wiki && record?.site && !foldText(`${wiki.leadText} ${wiki.extract}`).includes(foldText(record.province))) wiki = null;
 
-  const placeName = known?.placeName || wiki?.title || record?.title || title;
+  const placeName = known?.placeName || record?.title || wiki?.title || title;
   const locationLabel =
     known?.locationLabel ||
     record?.region ||
@@ -1202,7 +1126,9 @@ export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
     ? takeSentences(lead, 2)
     : known?.shortSummary ||
       (record?.desc
-        ? `${placeName}: ${record.desc.replace(/[.…]+$/, '')}. Ayrıntılı bilgi için internet bağlantısı gerekir.`
+        ? record.site
+          ? `${record.desc} Bu yer için Vikipedi’de ayrıntılı bir sayfa bulunamadı.`
+          : `${record.desc.replace(/[.…]+$/, '')}. Ayrıntılı bilgi için internet bağlantısı gerekir.`
         : `${placeName} hakkında derlenmiş rehber bilgisi.`);
 
   // Normal view historyText: clear intro + first history/main section (up to ~1400 chars)
@@ -1212,7 +1138,7 @@ export async function buildVerifiedPlaceFromTitle(title, existingPlace = {}) {
     historyText = `${historyText}\n\n${firstSection.title}:\n${firstSection.body}`;
   }
   historyText = truncateAtBoundary(
-    historyText || known?.shortSummary || `${placeName} hakkında detaylı bilgi henüz alınamadı.`,
+    historyText || known?.shortSummary || (record?.desc ? record.desc : `${placeName} hakkında detaylı bilgi henüz alınamadı.`),
     1600
   );
 
@@ -1324,14 +1250,12 @@ async function lookupNearbyGpsCandidates(lat, lon, radiusM = 1000) {
 const EMBED_DIM = 512;
 // CLIP'in kendi ölçeği (logit_scale)
 const CLIP_LOGIT_SCALE = 100;
-// Konum biliniyorsa veri tabanındaki yerlerden yalnızca bu yakınlıktakiler aday olur
-const DATABASE_PLACE_RADIUS_M = 800;
-// Konum yokken yer adı ancak çok belirgin bir eşleşmede kesin yazılır; 907 fotoğraflık
-// ölçümde gevşek eşik (0.28) bilinmeyen yapılara sık sık yanlış ad veriyordu.
-const MATCH_RULES = {
-  withLocation: { prob: 0.28, overSecond: 1.2, overBaseline: 1.35, sure: 0.48 },
-  withoutLocation: { prob: 0.7, overSecond: 3, overBaseline: 2, sure: 0.8 }
-};
+// Konum biliniyorsa yalnızca bu uzaklıktaki ünlü yerler yarışır
+const FAMOUS_PLACE_RADIUS_M = 3000;
+// Yer adının kesin yazılması için gereken en düşük olasılık; altında kalanlar seçenek olarak gösterilir.
+// Eşikler, tanıyıcının hiç görmediği fotoğraflarla ölçülerek seçildi.
+const FAMOUS_ACCEPT = { withoutLocation: 0.8, withLocation: 0.5 };
+const MATCH_RULE = { prob: 0.28, overSecond: 1.2, overBaseline: 1.35, sure: 0.48 };
 
 async function loadTransformers(onProgress) {
   if (!transformersPromise) {
@@ -1426,16 +1350,47 @@ function loadPromptVectors() {
   return promptVectorsPromise;
 }
 
-function loadPlaceVectors() {
-  if (!placeVectorsPromise) {
-    placeVectorsPromise = Promise.all([fetchVectors('places.bin'), loadPlaces()])
-      .then(([vectors, { places }]) => ({ vectors, places }))
+// Türkiye'deki ünlü yerlerin gerçek fotoğraflarıyla eğitilmiş tanıyıcı (data/tanima.*)
+function loadRecognizer() {
+  if (!recognizerPromise) {
+    recognizerPromise = Promise.all([
+      fetchVectors('tanima.bin'),
+      fetch(new URL('../data/tanima.json', import.meta.url)).then((r) => r.json()),
+      loadPlaces()
+    ])
+      .then(([weights, info, { byName }]) => ({
+        weights,
+        info,
+        records: info.classes.map((title) => byName.get(foldText(title)) || { title, names: [foldText(title)], province: '' })
+      }))
       .catch((err) => {
-        placeVectorsPromise = null;
+        recognizerPromise = null;
         throw err;
       });
   }
-  return placeVectorsPromise;
+  return recognizerPromise;
+}
+
+/**
+ * Her ünlü yer için olasılık. Son sınıf "listede olmayan yer"dir; böylece
+ * tanınmayan bir yapıya en benzeyen yerin adı zorla verilmez.
+ * allow verilirse yalnızca o koşula uyan yerler yarışır (konum veya il biliniyorsa).
+ */
+async function recognizeFamousPlace(imageVec, allow = null) {
+  const { weights, info, records } = await loadRecognizer();
+  const scores = [];
+  for (let c = 0; c <= records.length; c += 1) {
+    const extra = c < records.length ? allow?.(records[c]) : undefined;
+    if (c < records.length && allow && extra === false) continue;
+    let dot = 0;
+    for (let i = 0; i < EMBED_DIM; i += 1) dot += imageVec[i] * weights[c * EMBED_DIM + i];
+    scores.push({ record: records[c] || null, dist: Number.isFinite(extra) ? extra : null, logit: dot * info.scale[c] + info.bias[c] });
+  }
+  const probs = softmaxScaled(scores.map((x) => x.logit), 1);
+  return scores
+    .map((x, i) => ({ ...x, prob: probs[i] }))
+    .filter((x) => x.record)
+    .sort((x, y) => y.prob - x.prob);
 }
 
 // Vektörler int8 olarak saklanır; burada kosinüs benzerliği hesaplanır
@@ -1451,12 +1406,89 @@ export function cosineInt8(query, vectors, row) {
   return dot / (Math.sqrt(norm) || 1);
 }
 
+/**
+ * Ekran görüntülerindeki düz siyah/beyaz kenarları atar. Kenarlar kalırsa
+ * görüntünün çoğu boş görünür ve yer tanınmaz.
+ */
+export function findContentBox(data, width, height) {
+  const isFlat = (get, n) => {
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < n; i += 1) {
+      const v = get(i);
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    return max - min <= 14 && (max <= 24 || min >= 236);
+  };
+  const lum = (x, y) => {
+    const o = (y * width + x) * 4;
+    return (data[o] * 3 + data[o + 1] * 6 + data[o + 2]) / 10;
+  };
+  // Durum çubuğu gibi ince şeritler yüzünden tek satıra değil, en uzun dolu bloğa bakılır
+  const longestRun = (flags) => {
+    const gap = Math.max(1, Math.round(flags.length * 0.02));
+    let best = [0, flags.length - 1];
+    let bestLen = 0;
+    let start = -1;
+    let last = -1;
+    for (let i = 0; i <= flags.length; i += 1) {
+      if (i < flags.length && !flags[i]) {
+        if (start < 0) start = i;
+        last = i;
+      } else if (start >= 0 && (i === flags.length || i - last > gap)) {
+        if (last - start + 1 > bestLen) {
+          bestLen = last - start + 1;
+          best = [start, last];
+        }
+        start = -1;
+      }
+    }
+    return best;
+  };
+  const rows = Array.from({ length: height }, (_, y) => isFlat((x) => lum(x, y), width));
+  const [top, bottom] = longestRun(rows);
+  const cols = Array.from({ length: width }, (_, x) => isFlat((i) => lum(x, top + i), bottom - top + 1));
+  const [left, right] = longestRun(cols);
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+async function trimBorders(dataUrl) {
+  try {
+    const img = await loadImageElement(dataUrl);
+    const scale = Math.min(1, 320 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const box = findContentBox(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+    const kept = (box.width * box.height) / (canvas.width * canvas.height);
+    if (kept > 0.93 || box.width < 24 || box.height < 24) return dataUrl;
+    const out = document.createElement('canvas');
+    out.width = Math.round(box.width / scale);
+    out.height = Math.round(box.height / scale);
+    out.getContext('2d').drawImage(img, box.left / scale, box.top / scale, out.width, out.height, 0, 0, out.width, out.height);
+    return out.toDataURL('image/jpeg', 0.92);
+  } catch {
+    return dataUrl;
+  }
+}
+
 async function embedImage(dataUrl, onProgress) {
   const { tf, processor, model } = await loadVisionModel(onProgress);
   onProgress?.('Fotoğraf içeriği yapay zekâ ile inceleniyor...');
-  const image = await tf.RawImage.read(dataUrl);
+  const image = await tf.RawImage.read(await trimBorders(dataUrl));
   const { image_embeds: embeds } = await model(await processor(image));
-  return l2Normalize(embeds.data);
+  lastEmbedding = { dataUrl, vec: l2Normalize(embeds.data) };
+  return lastEmbedding.vec;
+}
+
+/** Kullanıcı fotoğrafın ilini seçtiğinde yalnızca o ildeki ünlü yerleri sıralar. */
+export async function suggestPlacesInProvince(dataUrl, province, onProgress = null) {
+  const vec = lastEmbedding?.dataUrl === dataUrl ? lastEmbedding.vec : await embedImage(dataUrl, onProgress);
+  const ranked = await recognizeFamousPlace(vec, (rec) => rec.province === province);
+  return ranked.slice(0, 6).map((c) => ({ title: c.record.title, label: c.record.title, dist: null }));
 }
 
 function staticPrompts() {
@@ -1470,20 +1502,12 @@ function staticPrompts() {
   return cachedStaticPrompts;
 }
 
-async function classifyImageWithClip(imageVec, extraCandidates = [], onProgress = null, excludeIds = null, fix = null) {
+async function classifyImageWithClip(imageVec, extraCandidates = [], onProgress = null, excludeIds = null) {
   const { vectors, order } = await loadPromptVectors();
   // Konuma göre imkânsız uzaklıktaki yerler hiç aday yapılmaz
   const items = staticPrompts()
     .filter((item) => !excludeIds?.has(item.id))
     .map((item) => ({ ...item, sim: cosineInt8(imageVec, vectors, order.get(item.id)) }));
-
-  // Veri tabanındaki, görsel tarifi hazır yerler
-  try {
-    const { vectors: placeVectors, places } = await loadPlaceVectors();
-    items.push(...placeVectorItems(imageVec, placeVectors, places, fix));
-  } catch (err) {
-    console.warn('Yer veri tabanı yüklenemedi, temel listeyle devam ediliyor:', err);
-  }
 
   const cleanExtra = extraCandidates.filter(
     (c) => !items.some((item) => [item.title, item.wikiTitle].some((t) => t && foldText(t) === foldText(c.title)))
@@ -1517,43 +1541,13 @@ async function classifyImageWithClip(imageVec, extraCandidates = [], onProgress 
   return items.map((item, i) => ({ ...item, prob: probs[i] })).sort((a, b) => b.prob - a.prob);
 }
 
-/**
- * Veri tabanındaki yerlerin görsel tarifleriyle benzerlik.
- * Konum biliniyorsa yalnızca oradan görülebilecek yerler karşılaştırılır.
- */
-export function placeVectorItems(imageVec, vectors, places, fix = null) {
-  const builtin = new Set(KNOWN_LANDMARKS.map((l) => foldText(l.wikiTitle)));
-  const out = [];
-  for (const p of places) {
-    if (p.vec < 0 || builtin.has(p.names[0])) continue;
-    let dist = null;
-    if (fix && Number.isFinite(p.lat)) {
-      dist = Math.round(haversineMeters(fix.lat, fix.lon, p.lat, p.lon));
-      if (dist > DATABASE_PLACE_RADIUS_M + toleranceFor(fix)) continue;
-    } else if (fix) {
-      continue;
-    }
-    out.push({
-      id: `place_${p.idx}`,
-      kind: 'extra_candidate',
-      title: p.title,
-      wikiTitle: p.title,
-      dist,
-      source: 'veritabani',
-      meta: p,
-      sim: cosineInt8(imageVec, vectors, p.vec)
-    });
-  }
-  return out;
-}
-
 // Vikipedi'nin yakındaki kayıtlarına veri tabanındaki yakın yerleri ekler
 async function addNearbyDatabasePlaces(candidates, fix, radiusM) {
   try {
     const { places } = await loadPlaces();
     const have = new Set(candidates.map((c) => foldText(c.title)));
     const near = places
-      .filter((p) => p.vec < 0 && Number.isFinite(p.lat) && !have.has(p.names[0]))
+      .filter((p) => Number.isFinite(p.lat) && !have.has(p.names[0]))
       .map((p) => ({ title: p.title, dist: Math.round(haversineMeters(fix.lat, fix.lon, p.lat, p.lon)), source: 'veritabani' }))
       .filter((c) => c.dist <= radiusM)
       .sort((a, b) => a.dist - b.dist)
@@ -1923,18 +1917,23 @@ export async function analyzePhotoAutomatically({
   }
   const preciseFix = Boolean(fix && fix.accuracy <= 150);
 
-  // Dosya adı ipucu (yalnızca görsel olarak doğrulanırsa kullanılır)
-  const lowerName = turkishLower(file?.name || '');
-  const filenameHint = KNOWN_LANDMARKS.find((item) =>
-    item.keywords.some((kw) => lowerName.includes(kw))
-  );
-
   // ---- 3) Tarayıcı içi görsel yapay zekâ (CLIP) --------------------------
   let ranked = null;
   let clipErrorMsg = '';
+  let famous = [];
   try {
     const imageVec = await embedImage(imageDataUrl, onProgress);
-    ranked = await classifyImageWithClip(imageVec, gpsInfo.candidates, onProgress, excludeIds, fix);
+    famous = await recognizeFamousPlace(
+      imageVec,
+      fix
+        ? (rec) => {
+            if (!Number.isFinite(rec.lat)) return false;
+            const d = Math.round(haversineMeters(fix.lat, fix.lon, rec.lat, rec.lon));
+            return d <= FAMOUS_PLACE_RADIUS_M + toleranceFor(fix) ? d : false;
+          }
+        : null
+    );
+    ranked = await classifyImageWithClip(imageVec, gpsInfo.candidates, onProgress, excludeIds);
   } catch (err) {
     console.warn('MobileCLIP görsel analiz hatası:', err);
     clipErrorMsg = err?.message || String(err);
@@ -1961,11 +1960,15 @@ export async function analyzePhotoAutomatically({
       .filter((r) => r.kind === 'non_landmark')
       .reduce((acc, r) => acc + r.prob, 0);
 
+    const topFamous = famous[0];
+    const famousSure =
+      topFamous && topFamous.prob >= (fix ? FAMOUS_ACCEPT.withLocation : FAMOUS_ACCEPT.withoutLocation);
+
     // A) Tarihi/doğal olmayan fotoğrafları reddet
     if (
-      topOverall.kind === 'non_landmark' ||
-      nonLandmarkSum >= 0.48 ||
-      (topNonLandmark &&
+      (!famousSure && topOverall.kind === 'non_landmark') ||
+      nonLandmarkSum >= (famousSure ? 0.9 : 0.48) ||
+      (!famousSure && topNonLandmark &&
         topNonLandmark.prob >= (topSpecific?.prob ?? 0) * 0.9 &&
         topNonLandmark.prob >= (topGeneric?.prob ?? 0))
     ) {
@@ -1973,16 +1976,39 @@ export async function analyzePhotoAutomatically({
     }
 
     // Kullanıcının değiştirebileceği aday çipleri (konum uyumlu olanlar)
-    const candidateChips = landmarksAndExtras
+    const famousChips = famous
+      .filter((c, i) => (fix ? c.prob >= 0.05 : i < 5))
       .slice(0, 5)
-      .filter((c, i) => (fix ? c.prob >= 0.04 : i < 3 || c.prob >= 0.02))
+      .map((c) => ({ title: c.record.title, label: c.record.title, dist: c.dist }));
+    const nearbyChips = (fix ? landmarksAndExtras : [])
+      .slice(0, 5)
+      .filter((c) => c.prob >= 0.04)
       .map((c) => ({
         title: c.wikiTitle || c.title,
         label: c.title,
         dist: distOf(c)
-      }));
+      }))
+      .filter((c) => !famousChips.some((f) => foldText(f.title) === foldText(c.title)));
+    const candidateChips = [...famousChips, ...nearbyChips].slice(0, 6);
 
     const notePrefix = geminiRejectedNote;
+
+    // A2) Gerçek fotoğraflarla öğretilmiş ünlü yerler
+    if (famousSure) {
+      onProgress?.('Vikipedi üzerinden yer bilgileri doğrulanıyor...');
+      const verified = await buildVerifiedPlaceFromTitle(topFamous.record.title, { gpsLabel: gpsInfo.locationLabel });
+      return finalize(
+        {
+          ...verified,
+          confidence: topFamous.prob >= 0.9 ? 'high' : 'medium',
+          analysisNote:
+            `${notePrefix}Fotoğraf, bu yerin bilinen fotoğraflarıyla eşleşti (%${Math.min(99, Math.round(topFamous.prob * 100))}).` +
+            (fix ? ' Konumla da uyumlu.' : ' Konum bilgisi olmadığı için yalnızca görüntüye dayanıyor; yanlışsa aşağıdan değiştirebilirsiniz.'),
+          candidates: candidateChips
+        },
+        topFamous.record.title
+      );
+    }
 
     // B) Hassas konumda çok yakın (< 250 m) Vikipedi kaydı + görsel teyit
     const closeGpsVisualMatch = preciseFix
@@ -2039,23 +2065,18 @@ export async function analyzePhotoAutomatically({
       topNonLandmark ? topNonLandmark.prob : 0
     );
 
-    const matchesFilenameHint =
-      Boolean(filenameHint) &&
-      landmarksAndExtras.slice(0, 3).some((c) => c.id === filenameHint.id && c.prob >= 0.12);
-
-    const rule = fix ? MATCH_RULES.withLocation : MATCH_RULES.withoutLocation;
+    // Konum yokken bu genel karşılaştırma güvenilir değildir; yalnızca seçenek sunulur
+    const rule = MATCH_RULE;
     const confidentLandmark =
+      fix &&
       topSpecific &&
       ((topSpecific.prob >= rule.prob &&
         topSpecific.prob >= bestBaselineProb * rule.overBaseline &&
         topSpecific.prob >= (secondSpecific?.prob ?? 0) * rule.overSecond) ||
-        topSpecific.prob >= rule.sure ||
-        matchesFilenameHint);
+        topSpecific.prob >= rule.sure);
 
     if (confidentLandmark) {
-      const chosen = matchesFilenameHint
-        ? landmarksAndExtras.find((c) => c.id === filenameHint.id) || topSpecific
-        : topSpecific;
+      const chosen = topSpecific;
       onProgress?.('Vikipedi üzerinden yer bilgileri doğrulanıyor...');
       const verified = await buildVerifiedPlaceFromTitle(chosen.wikiTitle || chosen.title, {
         gpsLabel: gpsInfo.locationLabel
@@ -2067,7 +2088,7 @@ export async function analyzePhotoAutomatically({
           confidence: geoState === 'near' || chosen.prob >= 0.45 ? 'high' : 'medium',
           analysisNote:
             `${notePrefix}Görsel yapay zekâ eşleşmesi ve Vikipedi doğrulaması (${Math.round(chosen.prob * 100)}% göreli uyum)` +
-            (fix ? ', konumla çelişmiyor.' : '. Konum bilgisi olmadığı için yalnızca görsele dayanıyor; emin değilseniz aşağıdan değiştirebilirsiniz.'),
+            ', konumla çelişmiyor.',
           candidates: candidateChips
         },
         chosen.wikiTitle || chosen.title
@@ -2083,7 +2104,7 @@ export async function analyzePhotoAutomatically({
         notePrefix +
           (fix
             ? 'Fotoğraf görsel olarak incelendi; konuma uyan yerler arasında yüksek güvenle eşleşen bir yapı bulunamadı.'
-            : 'Fotoğrafta konum bilgisi olmadığı için yerin adından emin olunamadı. Aşağıdaki en benzer yerlerden doğru olanı seçebilir veya adını yazarak arayabilirsiniz.')
+            : 'Fotoğrafta konum bilgisi olmadığı için yerin adından emin olunamadı. Aşağıdaki en benzer yerlerden birini seçin, fotoğrafın çekildiği ili belirtin veya yerin adını arayın.')
       ),
       null
     );

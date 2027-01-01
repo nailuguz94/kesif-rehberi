@@ -169,46 +169,6 @@ const EXTRA_FACTS = {
     ['İki ayrı at', 'Ören yerindeki at 1970’lerde ziyaretçiler için yapıldı. Çanakkale kordonundaki ise 2004 yapımı "Truva" filminde kullanılan attır.'],
     ['Schliemann ve kaçırılan hazine', 'Heinrich Schliemann 1870’lerde kazarken aradığı dönemin katmanlarını da tahrip etti. "Priamos’un Hazinesi" dediği buluntuları yurt dışına kaçırdı; aslında bunlar destandaki savaştan yaklaşık bin yıl eskidir. Büyük bölümü bugün Moskova’daki Puşkin Müzesi’ndedir.'],
     ['Dünya mirası', 'Alan 1998’de UNESCO listesine alındı. Yeni müze, 20. yıla denk gelen 2018’de açıldı.']
-  ],
-  eyfel: [
-    ['Asıl tasarımcıları', 'İlk çizim, Eiffel’in şirketinde çalışan mühendisler Maurice Koechlin ile Émile Nouguier’ye aittir. Mimar Stephen Sauvestre kemerleri ekleyip görünüşü zarifleştirdi.'],
-    ['Sökülmekten kurtuluşu', 'Yalnızca 20 yıl ayakta kalması planlanmıştı. Tepesine yerleştirilen telsiz antenlerinin askerî değeri anlaşılınca sökülmedi.'],
-    ['Rakamlarla yapımı', 'Yaklaşık 18 bin parça 2,5 milyon perçinle birleştirildi ve iş iki yıldan biraz uzun sürdü. Antenlerle birlikte bugünkü yüksekliği 330 metredir.'],
-    ['İlk tepkiler', 'Yapım sırasında ünlü sanatçılar bir protesto mektubu yayımlayıp onu "gereksiz ve canavarca" buldu. Birinci katın çevresinde ise 72 Fransız bilim insanının adı yazılıdır.']
-  ],
-  kolezyum: [
-    ['Gerçek adı', 'Romalılar yapıya, onu yaptıran hanedandan dolayı Flavius Amfitiyatrosu derdi. Bugünkü ad, yakınında duran dev Nero heykeline bağlanır.'],
-    ['Gölün üstüne kuruldu', 'İmparator Vespasianus, Nero’nun sarayındaki yapay gölü kurutup yerini halka açtı. Bu aynı zamanda siyasi bir mesajdı. İnşaatı oğlu Titus tamamladı.'],
-    ['Zeminin altındaki makine', 'Arenanın altında koridorlar, kafesler ve elle çevrilen asansörler vardı. Hayvanlar ve dekorlar kapaklardan bir anda ortaya çıkarılırdı.'],
-    ['Güneşlik ve çıkışlar', 'Seyircileri gölgeleyen dev bez örtüyü denizciler yönetirdi. Zemin kattaki 80 kemerli geçit, kalabalığın hızla dağılmasını sağlıyordu.'],
-    ['Taşları nereye gitti?', 'Eksik bölümlerin nedeni yalnızca depremler değildir; Orta Çağ’dan sonra taşları sökülüp Roma’daki başka yapılarda kullanıldı.']
-  ],
-  pisa: [
-    ['İki yüzyıla yayılan inşaat', '1173’te başlayan yapım yaklaşık 199 yıl sürdü. Savaşlar yüzünden verilen uzun aralar zeminin oturmasına zaman tanıdı; ara verilmese büyük olasılıkla devrilirdi.'],
-    ['Aslında hafif muz biçiminde', '1272’de işe dönen ustalar, dengeyi sağlamak için yeni katların bir yanını daha yüksek ördü. Kule bu yüzden hafifçe kıvrıktır.'],
-    ['Nasıl kurtarıldı?', '1990’da 5,5 dereceye varan eğim nedeniyle ziyarete kapatıldı. Çalışmalar sonunda eğim yaklaşık 4 dereceye indi ve kapılar Aralık 2001’de yeniden açıldı.'],
-    ['Çanlar ve Galileo', 'Tepede her biri ayrı notada yedi çan bulunur. Galileo’nun buradan iki gülle attığı hikâyesi öğrencisinin yazdığı biyografiye dayanır; kesin kanıtı yoktur.']
-  ],
-  tac_mahal: [
-    ['Kimin için?', 'Mümtaz Mahal, 1631’de on dördüncü çocuğunu doğururken öldü. Yapım ertesi yıl başladı ve külliye yaklaşık 1653’te tamamlandı.'],
-    ['Emeği geçenler', 'Baş mimarın Üstad Ahmed Lahorî olduğu kabul edilir. Yaklaşık 20 bin işçi ve zanaatkâr çalıştı.'],
-    ['Taş kakma çiçekler', 'Süslemeler boya değildir. Afganistan, Tibet, Çin ve Sri Lanka gibi yerlerden getirilen 28 çeşit değerli ve yarı değerli taş, yüzeye tek tek kakılmıştır.'],
-    ['Kara Tac efsanesi', 'Irmağın karşısına siyah bir eş yapılacağı söylentisi gezgin Tavernier’nin yazılarından çıkar. Kanıt sanılan taşların kararmış beyaz taş olduğu anlaşıldı.'],
-    ['Şah’ın son yılları', 'Oğlu Evrengzib tarafından tahttan indirilen hükümdar, ömrünün kalanını Agra Kalesi’nde türbeyi uzaktan görerek geçirdi. Ziyaretçiler için not: Cuma günleri kapalıdır.']
-  ],
-  piramitler: [
-    ['Kimler yaptı?', 'Yakındaki işçi köyü ve mezar kazıları, yapanların köle sürüleri değil, beslenen ve ölünce saygıyla gömülen işçi ekipleri olduğunu gösterdi.'],
-    ['Binlerce yıllık rekor', 'Keops’un ilk yüksekliği yaklaşık 146,6 metreydi; dış kaplaması söküldüğü için bugün 138 metre kadardır. 3.800 yıla yakın süre dünyanın en yüksek insan yapımı eseri olarak kaldı.'],
-    ['Göz yanıltması', 'Ortadaki Kefren daha yüksek görünür, ama aslında biraz daha alçaktır; daha yüksek bir zemine kurulmuştur. Tepesinde özgün düzgün kaplamanın bir bölümü durur.'],
-    ['Gömülü gemi', '1954’te Keops’un yanında parçalara ayrılmış, 43 metre uzunluğunda bir sedir gemi bulundu. Firavunun öteki dünya yolculuğu için konduğu düşünülür.'],
-    ['Komşusu Sfenks', 'Aslan gövdeli heykel tek parça kayadan oyuldu ve yaklaşık 73 metre uzunluğundadır. Genellikle Kefren dönemine tarihlenir.']
-  ],
-  akropolis: [
-    ['Yaptıranlar', 'Atinalı devlet adamı Perikles’in programıyla yükseldi. Mimarlar İktinos ile Kallikrates’ti; heykelleri Pheidias yönetti.'],
-    ['1687 patlaması', 'Osmanlılar tapınağı barut deposu olarak kullanıyordu. Venedik kuşatmasında isabet eden bir top mermisi barutu patlattı ve binanın ortasını yıktı.'],
-    ['Tartışmalı mermerler', '19. yüzyılın başında İngiliz elçisi Lord Elgin heykellerin önemli bölümünü Londra’ya götürdü. Yunanistan, British Museum’daki eserleri hâlâ geri istiyor.'],
-    ['Taşıyıcı kadınlar', 'Erekhtheion’un balkonunu sütun yerine kadın heykelleri taşır. Alandakiler kopyadır; özgünlerin beşi Atina’daki Akropolis Müzesi’nde, biri Londra’dadır.'],
-    ['Değişen kullanımı', 'Tepe yüzyıllar içinde kilise, katedral ve camiye ev sahipliği yaptı. 1987’den beri UNESCO Dünya Mirası Listesi’ndedir.']
   ]
 };
 

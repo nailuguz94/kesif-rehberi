@@ -319,7 +319,7 @@
 
           <div class="place-search-card">
             <h3><label for="place-search-input">Bir tarihi yer sorun</label></h3>
-            <p id="place-search-hint">Fotoğraf çekmeden de istediğiniz yerin bilgisini açabilirsiniz.</p>
+            <p id="place-search-hint">Türkiye’deki 23 binden fazla tarihi yer arasından arayın. Aynı adlı yerler için ilçe veya il de yazabilirsiniz.</p>
             <form id="form-place-search" class="correction-search-row">
               <input
                 id="place-search-input"
@@ -341,6 +341,10 @@
               📜 Geçmişi Aç
             </button>
           </div>
+
+          <button id="btn-home-feedback" type="button" class="btn btn-outline btn-lg full-width feedback-open">
+            💬 Geri Bildirim Gönder
+          </button>
         </section>
 
         <!-- CAMERA VIEW -->
@@ -467,9 +471,15 @@
                 <div id="detail-candidates" class="candidate-chips hidden"></div>
               </div>
 
+              <div id="detail-province-box" class="correction-box hidden">
+                <label for="detail-province-select"><strong>🗺️ Fotoğraf hangi ilde çekildi?</strong></label>
+                <select id="detail-province-select" class="province-select"></select>
+                <div id="detail-province-results" class="candidate-chips" aria-live="polite"></div>
+              </div>
+
               <div id="detail-correction-box" class="correction-box">
                 <div class="correction-header">
-                  <strong>📍 Yanlış mı tanındı? Doğru yeri Vikipedi’den seçin:</strong>
+                  <strong>📍 Yanlış mı tanındı? Doğru yeri arayıp seçin:</strong>
                 </div>
                 <form id="form-detail-wiki-search" class="correction-search-row">
                   <input
@@ -540,6 +550,25 @@
               </div>
             </div>
           </article>
+        </section>
+
+        <!-- GERİ BİLDİRİM -->
+        <section id="view-feedback" class="page-view hidden">
+          <div class="view-header">
+            <button id="btn-feedback-back" type="button" class="btn-back">
+              <span aria-hidden="true">←</span> Geri
+            </button>
+            <h2>Üreticiye yaz</h2>
+          </div>
+          <form id="form-feedback" class="settings-card" novalidate>
+            <div class="field-group">
+              <label for="feedback-text">Öneriniz veya gördüğünüz hata</label>
+              <textarea id="feedback-text" class="feedback-text" rows="8" maxlength="3000" placeholder="Örn: Şu yeri de ekleyin, şu fotoğrafı yanlış tanıdı..."></textarea>
+            </div>
+            <p class="settings-desc">Mesajınız Google Form ile üreticiye ulaşır. Adınız ve hesabınız gönderilmez; yanıt isterseniz iletişim bilginizi mesaja kendiniz ekleyin.</p>
+            <p id="feedback-status" class="feedback-status hidden" role="status"></p>
+            <button id="btn-feedback-send" type="submit" class="btn btn-primary btn-lg full-width">📨 Gönder</button>
+          </form>
         </section>
 
         <!-- SETTINGS VIEW ("Ayarlar") -->
@@ -646,7 +675,7 @@
             <form id="form-settings-ai" class="settings-card" novalidate>
               <h3>🤖 Gelişmiş Görsel Tanıma (Opsiyonel)</h3>
               <p class="settings-desc">
-                Uygulama varsayılan olarak cihaz içi yapay zekâ ve GPS/Vikipedi ile çalışır. İsterseniz tüm dünya yapılarını daha hassas tanımak için ücretsiz Gemini API anahtarı ekleyebilirsiniz (yalnızca bu cihazda saklanır).
+                Uygulama varsayılan olarak cihaz içi yapay zekâ ve GPS/Vikipedi ile çalışır. İsterseniz Türkiye’deki yapıları daha hassas tanımak için ücretsiz Gemini API anahtarı ekleyebilirsiniz (yalnızca bu cihazda saklanır).
               </p>
               <div class="field-group">
                 <label for="settings-gemini-key">Gemini API Anahtarı (İsteğe Bağlı)</label>
@@ -679,6 +708,24 @@
                   📤 Fotoğraf ve Bilgileri Paylaş
                 </button>
               </div>
+            </div>
+
+            <!-- Geri bildirim ve kaynaklar -->
+            <div class="settings-card">
+              <h3>💬 Geri Bildirim</h3>
+              <p class="settings-desc">Önerinizi veya gördüğünüz hatayı doğrudan üreticiye yazın.</p>
+              <button id="btn-settings-feedback" type="button" class="btn btn-primary btn-lg full-width">
+                ✍️ Üreticiye Yaz
+              </button>
+              <details class="data-credits">
+                <summary>Veri kaynakları ve lisanslar</summary>
+                <ul>
+                  <li><a href="https://huggingface.co/datasets/sanugteknoloji/turkiye-cultural-heritage-sites" target="_blank" rel="noopener">Türkiye Cultural Heritage Sites v1.0</a> by Sanug Teknoloji A.Ş., licensed under <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. Contains information from © OpenStreetMap contributors (ODbL), Wikidata (CC0) and Pleiades (CC BY 3.0).</li>
+                  <li>Açıklamalar: Türkçe Vikipedi (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.tr" target="_blank" rel="noopener">CC BY-SA 4.0</a>).</li>
+                  <li>Fotoğraftan tanıma verisi, <a href="https://huggingface.co/datasets/KeremTT/turkiye-tarihi-yerler-tty100" target="_blank" rel="noopener">Türkiye Tarihi Yerler TTY-100</a> (CC BY-SA 4.0) ve Google Landmarks Dataset v2 fotoğraflarıyla üretildi.</li>
+                </ul>
+                <p>Konum bilgileri yalnızca gezi ve öğrenme içindir. İzinsiz kazı yapmak suçtur.</p>
+              </details>
             </div>
 
             <!-- Çıkış Yap ve Hesabı Sil -->

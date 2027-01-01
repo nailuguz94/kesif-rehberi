@@ -1,5 +1,6 @@
-// Tarihi yerler veri tabanı (data/places.json) ve arama.
-// Satır biçimi: [ad, açıklama, enlem, boylam, bölge, eş adlar, görsel parmak izi sırası (-1: yok)]
+// Türkiye'deki tarihi yerler veri tabanı ve arama.
+// data/places.json: Vikipedi'de sayfası olan yerler → [ad, açıklama, enlem, boylam, bölge, eş adlar]
+// data/sites.json: az bilinen yerler → [ad, tür, enlem×1e5, boylam×1e5, il, ilçe, eş ad, başlangıç yılı, bitiş yılı]
 
 let placesPromise = null;
 
@@ -14,29 +15,81 @@ export function foldText(text) {
     .trim();
 }
 
+// Adın son sözcüğünden türü çıkarır: "Cenevizliler Köprüsü" → "tarihi köprü"
+const KIND_BY_NAME = [
+  [/camii?$|mescidi?$/, 'tarihi cami veya mescit'],
+  [/turbesi?$|kumbeti?$|kumbet$/, 'tarihi türbe'],
+  [/kilisesi?$|sapeli?$|bazilikasi$|katedrali$/, 'tarihi kilise'],
+  [/manastiri?$/, 'tarihi manastır'],
+  [/sinagogu?$/, 'tarihi sinagog'],
+  [/kopru(su)?$/, 'tarihi köprü'],
+  [/kale(si)?$|hisari?$/, 'tarihi kale'],
+  [/hamami?$/, 'tarihi hamam'],
+  [/medresesi?$/, 'tarihi medrese'],
+  [/hani?$|kervansarayi?$/, 'tarihi han veya kervansaray'],
+  [/hoyu(k|gu)$|tepe(si)?$/, 'höyük veya arkeolojik yerleşim'],
+  [/tumulusu?$/, 'tümülüs'],
+  [/kulesi?$/, 'tarihi kule'],
+  [/cesmesi?$/, 'tarihi çeşme'],
+  [/tiyatrosu$/, 'antik tiyatro'],
+  [/tapinagi?$/, 'antik tapınak'],
+  [/kemeri?$/, 'tarihi kemer'],
+  [/muzesi?$/, 'müze'],
+  [/sarayi?$|kosku?$|kasri?$|konagi?$/, 'tarihi köşk, konak veya saray'],
+  [/gari?$|istasyonu$/, 'tarihi istasyon']
+];
+const KIND_BY_TYPE = {
+  historic_building: 'tarihi yapı',
+  archaeological_site: 'arkeolojik alan',
+  ruins: 'tarihi kalıntı',
+  ancient_city: 'antik kent',
+  museum: 'müze'
+};
+
+const yearText = (y) => (y < 0 ? `MÖ ${-y}` : `MS ${y}`);
+
+function siteToRow(row, db) {
+  const [title, type, lat, lon, prov, dist, alias, start, end] = row;
+  const province = db.provinces[prov];
+  const district = dist >= 0 ? db.districts[dist] : '';
+  const base = foldText(title.replace(/\s*\(.*$|,.*$/, ''));
+  const typeName = db.types[type];
+  const byName = typeName === 'ancient_city' ? null : KIND_BY_NAME.find(([re]) => re.test(base));
+  const kind = byName ? byName[1] : KIND_BY_TYPE[typeName];
+  const where = district && !district.endsWith(' Merkez')
+    ? `${province} ili, ${district} ilçesinde`
+    : `${province} ili merkezinde`;
+  const years = Number.isFinite(start) && Number.isFinite(end)
+    ? ` Yaklaşık ${yearText(start)} – ${yearText(end)} arasında kullanıldığı biliniyor.`
+    : '';
+  const region = [district.replace(/ Merkez$/, ''), province, 'Türkiye'].filter((x, i, a) => x && a.indexOf(x) === i).join(', ');
+  return { title, desc: `${where} bulunan ${kind}.${years}`, lat: lat / 1e5, lon: lon / 1e5, region, province, aliases: alias ? [alias] : [], site: true };
+}
+
+const fetchJson = (name) =>
+  fetch(new URL(`../data/${name}`, import.meta.url)).then((r) => {
+    if (!r.ok) throw new Error(`${name} ${r.status}`);
+    return r.json();
+  });
+
 export function loadPlaces() {
   if (!placesPromise) {
-    placesPromise = fetch(new URL('../data/places.json', import.meta.url))
-      .then((r) => {
-        if (!r.ok) throw new Error(`places.json ${r.status}`);
-        return r.json();
-      })
-      .then((rows) => {
-        const places = rows.map(([title, desc, lat, lon, region, aliases, vec], idx) => ({
-          idx,
-          title,
-          desc,
-          lat,
-          lon,
-          region,
-          aliases,
-          vec,
-          names: [title, ...aliases].map(foldText),
-          hay: foldText([title, ...aliases, desc, region].join(' '))
-        }));
+    placesPromise = Promise.all([fetchJson('places.json'), fetchJson('sites.json')])
+      .then(([rows, db]) => {
+        const all = [
+          ...rows.map(([title, desc, lat, lon, region, aliases]) => ({
+            title, desc, lat, lon, region, aliases, site: false,
+            province: region.split(', ').filter((x) => x !== 'Türkiye').pop() || ''
+          })),
+          ...db.rows.map((row) => siteToRow(row, db))
+        ];
+        const places = all.map((p, idx) => {
+          const names = [p.title, ...p.aliases].map(foldText);
+          return { ...p, idx, names, nameWords: names.join(' ').split(' '), allWords: foldText(`${p.desc} ${p.region}`).split(' ') };
+        });
         const byName = new Map();
         // Asıl adlar eş adlardan önceliklidir
-        for (const p of places) byName.set(p.names[0], p);
+        for (const p of places) if (!byName.has(p.names[0])) byName.set(p.names[0], p);
         for (const p of places) for (const n of p.names) if (!byName.has(n)) byName.set(n, p);
         return { places, byName };
       })
@@ -46,6 +99,11 @@ export function loadPlaces() {
       });
   }
   return placesPromise;
+}
+
+export async function listProvinces() {
+  const { places } = await loadPlaces();
+  return [...new Set(places.filter((p) => p.site).map((p) => p.province))].sort((a, b) => a.localeCompare(b, 'tr'));
 }
 
 export async function findPlaceRecord(name) {
@@ -118,13 +176,11 @@ export function rankPlaces(places, question, limit = 8) {
     else if (p.names.some((n) => n.startsWith(q))) score = 60;
     else if (q.length >= 4 && p.names.some((n) => n.includes(q))) score = 45;
     else {
-      const nameWords = p.names.join(' ').split(' ');
-      const allWords = p.hay.split(' ');
       let sum = 0;
       let inName = 0;
       for (const t of tokens) {
-        const n = tokenScore(t, nameWords);
-        const s = n || tokenScore(t, allWords) * 0.5;
+        const n = tokenScore(t, p.nameWords);
+        const s = n || tokenScore(t, p.allWords) * 0.5;
         if (!s) {
           sum = 0;
           break;
@@ -135,8 +191,8 @@ export function rankPlaces(places, question, limit = 8) {
       if (sum) score = (sum / tokens.length) * 8 + (inName / tokens.length) * 14;
     }
     if (score) {
-      // Fotoğrafı olan ve adı kısa kayıtlar genellikle aranan asıl yerdir
-      scored.push({ place: p, score: score + (p.vec >= 0 ? 2 : 0) + (p.region.includes('Türkiye') ? 3 : 0) - Math.min(4, p.names[0].length / 20) });
+      // Vikipedi'de sayfası olan ve adı kısa kayıtlar genellikle aranan asıl yerdir
+      scored.push({ place: p, score: score + (p.site ? 0 : 12) + (p.desc.length > 60 ? 1 : 0) - Math.min(4, p.names[0].length / 20) });
     }
   }
   return scored

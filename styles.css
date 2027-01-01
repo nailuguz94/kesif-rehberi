@@ -1444,3 +1444,48 @@ button, input {
 .place-search-card > * { min-width: 0; }
 .place-search-card h3 { margin: 0; color: var(--primary); }
 .place-search-card p { margin: 0; color: var(--text-muted); }
+
+.province-select,
+.feedback-text {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
+.feedback-text {
+  min-height: 160px;
+  resize: vertical;
+}
+
+.feedback-status {
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.feedback-status.is-error {
+  color: #b3261e;
+}
+
+#detail-province-results .wiki-result-snippet {
+  flex-basis: 100%;
+}
+
+.data-credits {
+  margin-top: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.data-credits summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.data-credits ul {
+  padding-left: 18px;
+}

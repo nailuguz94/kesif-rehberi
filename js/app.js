@@ -26,10 +26,11 @@ import {
   needsExtraDetails,
   textToBlocks,
   searchWikipediaPlaces,
-  setGeminiApiKey
+  setGeminiApiKey,
+  suggestPlacesInProvince
 } from './analyzer.js';
 import { EXTRAS_VERSION } from './extras.js';
-import { extractPlaceQuery, loadPlaces, searchLocalPlaces } from './places.js';
+import { extractPlaceQuery, listProvinces, loadPlaces, searchLocalPlaces } from './places.js';
 
 const VALID_SPEECH_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 function loadSavedSpeechRate() {
@@ -152,6 +153,17 @@ const el = {
   viewHistory: document.getElementById('view-history'),
   viewDetail: document.getElementById('view-detail'),
   viewSettings: document.getElementById('view-settings'),
+  viewFeedback: document.getElementById('view-feedback'),
+  formFeedback: document.getElementById('form-feedback'),
+  feedbackText: document.getElementById('feedback-text'),
+  feedbackStatus: document.getElementById('feedback-status'),
+  btnFeedbackSend: document.getElementById('btn-feedback-send'),
+  btnFeedbackBack: document.getElementById('btn-feedback-back'),
+  btnHomeFeedback: document.getElementById('btn-home-feedback'),
+  btnSettingsFeedback: document.getElementById('btn-settings-feedback'),
+  detailProvinceBox: document.getElementById('detail-province-box'),
+  detailProvinceSelect: document.getElementById('detail-province-select'),
+  detailProvinceResults: document.getElementById('detail-province-results'),
 
   homeGreeting: document.getElementById('home-greeting'),
   homeHistoryCount: document.getElementById('home-history-count'),
@@ -555,6 +567,7 @@ function showMainView(viewName) {
   el.viewHistory.classList.toggle('hidden', viewName !== 'history');
   el.viewDetail.classList.toggle('hidden', viewName !== 'detail');
   el.viewSettings.classList.toggle('hidden', viewName !== 'settings');
+  el.viewFeedback.classList.toggle('hidden', viewName !== 'feedback');
 
   el.navItems.forEach((item) => {
     const target = item.getAttribute('data-view');
@@ -756,19 +769,16 @@ function openPlaceDetail(place, returnTo = 'history') {
   const candidates = Array.isArray(place.candidates) ? place.candidates : [];
   if (candidates.length > 0) {
     el.detailCandidates.classList.remove('hidden');
-    for (const cand of candidates) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'candidate-chip';
-      chip.textContent = cand.dist !== null && cand.dist !== undefined
-        ? `${cand.label || cand.title} (${cand.dist} m)`
-        : cand.label || cand.title;
-      chip.addEventListener('click', () => applyVerifiedPlaceTitle(cand.title || cand.label));
-      el.detailCandidates.appendChild(chip);
-    }
+    for (const cand of candidates) el.detailCandidates.appendChild(candidateChip(cand));
   } else {
     el.detailCandidates.classList.add('hidden');
   }
+
+  // Konumu olmayan fotoğraflarda il seçmek, benzer yapıların karışmasını önler
+  el.detailProvinceBox.classList.toggle('hidden', Boolean(place.isLookup || place.gps || !place.imageDataUrl));
+  el.detailProvinceResults.textContent = '';
+  el.detailProvinceSelect.value = '';
+  fillProvinceSelect();
 
   el.detailWikiInput.value = '';
   el.detailWikiResults.innerHTML = '';
@@ -781,6 +791,54 @@ function openPlaceDetail(place, returnTo = 'history') {
   el.detailFunFact.textContent = place.funFact;
 
   showMainView('detail');
+}
+
+function candidateChip(cand) {
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'candidate-chip';
+  chip.textContent = cand.dist !== null && cand.dist !== undefined
+    ? `${cand.label || cand.title} (${formatDistance(cand.dist)})`
+    : cand.label || cand.title;
+  chip.addEventListener('click', () => applyVerifiedPlaceTitle(cand.title || cand.label));
+  return chip;
+}
+
+async function fillProvinceSelect() {
+  if (el.detailProvinceSelect.options.length > 1) return;
+  const provinces = await listProvinces().catch(() => []);
+  if (el.detailProvinceSelect.options.length > 1) return;
+  el.detailProvinceSelect.replaceChildren(
+    new Option('İl seçin...', ''),
+    ...provinces.map((name) => new Option(name, name))
+  );
+}
+
+async function showProvinceSuggestions() {
+  const province = el.detailProvinceSelect.value;
+  const place = state.selectedPlace;
+  el.detailProvinceResults.textContent = '';
+  if (!province || !place?.imageDataUrl) return;
+  const isCurrent = () => state.selectedPlace === place && el.detailProvinceSelect.value === province;
+  const note = (text) => {
+    const p = document.createElement('p');
+    p.className = 'wiki-result-snippet';
+    p.textContent = text;
+    el.detailProvinceResults.replaceChildren(p);
+  };
+  note('Bu ildeki yerlerle karşılaştırılıyor...');
+  try {
+    const list = await suggestPlacesInProvince(place.imageDataUrl, province);
+    if (!isCurrent()) return;
+    if (list.length) {
+      note(`${province} ilindeki en benzer yerler:`);
+      for (const c of list) el.detailProvinceResults.appendChild(candidateChip(c));
+    } else {
+      note(`${province} ilinde fotoğraftan tanınabilen yer henüz yok. Aşağıya yerin adını yazarak arayabilirsiniz.`);
+    }
+  } catch {
+    if (isCurrent()) note('Karşılaştırma yapılamadı. İnternet bağlantınızı kontrol edin.');
+  }
 }
 
 // ---------------- YER ARAMA ----------------
@@ -837,7 +895,7 @@ async function runPlaceSearch() {
     for (const w of others) addPlaceResult(w.title, w.snippet);
   }
   if (!local.length && !others.length) {
-    addPlaceSearchNote('Eşleşen yer bulunamadı. İnternet bağlantınızı kontrol edin veya daha kısa bir ad deneyin.');
+    addPlaceSearchNote('Türkiye’de eşleşen yer bulunamadı. İnternet bağlantınızı kontrol edin veya daha kısa bir ad deneyin.');
   }
 }
 
@@ -859,7 +917,7 @@ async function openPlaceLookup(title) {
 
 async function applyVerifiedPlaceTitle(title) {
   if (!state.selectedPlace || !title) return;
-  showToast(`"${title}" bilgileri Vikipedi’den getiriliyor...`);
+  showToast(`"${title}" bilgileri getiriliyor...`);
   try {
     const updatedFields = await buildVerifiedPlaceFromTitle(title, state.selectedPlace);
     // Kullanıcının seçimi her zaman geçerlidir; ancak fotoğrafın konumuyla çelişiyorsa açıkça belirtilir
@@ -886,7 +944,7 @@ async function applyVerifiedPlaceTitle(title) {
         text: `📍 Elle seçildi; "${updatedFields.placeName}" için koordinat bulunamadığından konum kontrolü yapılamadı.`
       };
     }
-    updatedFields.analysisNote = 'Yer kullanıcı tarafından seçildi ve Vikipedi bilgileri getirildi.';
+    updatedFields.analysisNote = 'Yer kullanıcı tarafından seçildi.';
     const saved = await savePlace(updatedFields);
     await refreshPlaces();
     openPlaceDetail(saved, state.previousView);
@@ -1847,10 +1905,18 @@ el.formDetailWikiSearch.addEventListener('submit', async (e) => {
     showToast('Lütfen aramak istediğiniz yerin adını yazın.');
     return;
   }
-  el.detailWikiResults.innerHTML = '<p class="wiki-result-snippet">Vikipedi’de aranıyor...</p>';
+  el.detailWikiResults.innerHTML = '<p class="wiki-result-snippet">Aranıyor...</p>';
   el.detailWikiResults.classList.remove('hidden');
 
-  const results = await searchWikipediaPlaces(query);
+  const [local, wiki] = await Promise.all([
+    searchLocalPlaces(query, 6).catch(() => []),
+    searchWikipediaPlaces(extractPlaceQuery(query))
+  ]);
+  const known = new Set(local.map((p) => p.title));
+  const results = [
+    ...local.map((p) => ({ title: p.title, snippet: [p.desc, p.region].filter(Boolean).join(' • ') })),
+    ...wiki.filter((w) => !known.has(w.title)).slice(0, 4)
+  ];
   el.detailWikiResults.innerHTML = '';
   if (!results.length) {
     el.detailWikiResults.innerHTML =
@@ -2032,6 +2098,55 @@ el.btnDetailDelete.addEventListener('click', () => {
     ]
   });
 });
+
+// Geri bildirim: mesaj, üreticinin Google Form'una yanıt olarak gider
+const FEEDBACK_FORM_URL =
+  'https://docs.google.com/forms/d/e/1FAIpQLScIZyB8HP8HVZ9lEm1zLflJ0AwIb5Vu1Eas8Kk1kLv87CPr3A';
+const FEEDBACK_FIELD = 'entry.655996294';
+let feedbackReturnView = 'home';
+
+function setFeedbackStatus(text, kind = '') {
+  el.feedbackStatus.textContent = text;
+  el.feedbackStatus.classList.toggle('hidden', !text);
+  el.feedbackStatus.classList.toggle('is-error', kind === 'error');
+}
+
+function openFeedback() {
+  feedbackReturnView = state.activeView === 'settings' ? 'settings' : 'home';
+  setFeedbackStatus('');
+  showMainView('feedback');
+  el.feedbackText.focus();
+}
+
+el.btnHomeFeedback.addEventListener('click', openFeedback);
+el.btnSettingsFeedback.addEventListener('click', openFeedback);
+el.btnFeedbackBack.addEventListener('click', () => showMainView(feedbackReturnView));
+
+el.formFeedback.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const message = el.feedbackText.value.trim();
+  if (!message) {
+    setFeedbackStatus('Lütfen önce mesajınızı yazın.', 'error');
+    el.feedbackText.focus();
+    return;
+  }
+  el.btnFeedbackSend.disabled = true;
+  setFeedbackStatus('Gönderiliyor...');
+  try {
+    const body = new FormData();
+    body.append(FEEDBACK_FIELD, message);
+    // Google yanıtın okunmasına izin vermez; bağlantı hatası olursa fetch hata verir
+    await fetch(`${FEEDBACK_FORM_URL}/formResponse`, { method: 'POST', mode: 'no-cors', body });
+    el.formFeedback.reset();
+    setFeedbackStatus('Teşekkürler! Mesajınız gönderildi.');
+  } catch {
+    setFeedbackStatus('Mesaj gönderilemedi, yazdıklarınız duruyor. İnternet bağlantınızı kontrol edip yeniden deneyin.', 'error');
+  } finally {
+    el.btnFeedbackSend.disabled = false;
+  }
+});
+
+el.detailProvinceSelect.addEventListener('change', showProvinceSuggestions);
 
 // Settings
 el.btnSettingsBack.addEventListener('click', () => {
