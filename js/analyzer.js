@@ -548,6 +548,8 @@ let textModelPromise = null;
 let promptVectorsPromise = null;
 let recognizerPromise = null;
 let lastEmbedding = null;
+let detailModelPromise = null;
+const DETAIL_MODEL_ID = 'Xenova/dinov2-small';
 let cachedStaticPrompts = null;
 
 // ---------------------------------------------------------------------------
@@ -1311,6 +1313,23 @@ async function loadVisionModel(onProgress) {
   return visionModelPromise;
 }
 
+async function loadDetailModel(onProgress) {
+  if (!detailModelPromise) {
+    detailModelPromise = (async () => {
+      const tf = await loadTransformers(onProgress);
+      const [processor, model] = await Promise.all([
+        tf.AutoProcessor.from_pretrained(DETAIL_MODEL_ID),
+        tf.AutoModel.from_pretrained(DETAIL_MODEL_ID, modelOptions(onProgress))
+      ]);
+      return { processor, model };
+    })().catch((err) => {
+      detailModelPromise = null;
+      throw err;
+    });
+  }
+  return detailModelPromise;
+}
+
 // Metin modeli yalnızca listede olmayan, konuma yakın Vikipedi kayıtları için gerekir
 async function loadTextModel(onProgress) {
   if (!textModelPromise) {
@@ -1354,8 +1373,8 @@ function loadPromptVectors() {
 function loadRecognizer() {
   if (!recognizerPromise) {
     recognizerPromise = Promise.all([
-      fetchVectors('tanima.bin'),
-      fetch(new URL('../data/tanima.json', import.meta.url)).then((r) => r.json()),
+      fetchVectors('tanima.bin?v=2'),
+      fetch(new URL('../data/tanima.json?v=2', import.meta.url)).then((r) => r.json()),
       loadPlaces()
     ])
       .then(([weights, info, { byName }]) => ({
@@ -1376,19 +1395,34 @@ function loadRecognizer() {
  * tanınmayan bir yapıya en benzeyen yerin adı zorla verilmez.
  * allow verilirse yalnızca o koşula uyan yerler yarışır (konum veya il biliniyorsa).
  */
-async function recognizeFamousPlace(imageVec, allow = null) {
+async function recognizeFamousPlace(imageVec, detailVec, allow = null) {
   const { weights, info, records } = await loadRecognizer();
+  const vecs = [imageVec, detailVec];
   const scores = [];
   for (let c = 0; c <= records.length; c += 1) {
     const extra = c < records.length ? allow?.(records[c]) : undefined;
     if (c < records.length && allow && extra === false) continue;
-    let dot = 0;
-    for (let i = 0; i < EMBED_DIM; i += 1) dot += imageVec[i] * weights[c * EMBED_DIM + i];
-    scores.push({ record: records[c] || null, dist: Number.isFinite(extra) ? extra : null, logit: dot * info.scale[c] + info.bias[c] });
+    let offset = 0;
+    const byModel = info.parts.map((part, m) => {
+      const vec = vecs[m];
+      let dot = 0;
+      if (vec) for (let i = 0; i < part.dim; i += 1) dot += vec[i] * weights[offset + c * part.dim + i];
+      offset += (records.length + 1) * part.dim;
+      return vec ? dot * part.scale[c] + part.bias[c] : 0;
+    });
+    scores.push({
+      record: records[c] || null,
+      dist: Number.isFinite(extra) ? extra : null,
+      byModel,
+      logit: detailVec ? 0.7 * (byModel[0] + byModel[1]) : byModel[0]
+    });
   }
+  // Ad yazmak için iki modelin de aynı yeri birinci sıraya koyması gerekir
+  const bestOf = (m) => scores.reduce((x, y) => (y.byModel[m] > x.byModel[m] ? y : x));
+  const agreed = !detailVec || bestOf(0) === bestOf(1);
   const probs = softmaxScaled(scores.map((x) => x.logit), 1);
   return scores
-    .map((x, i) => ({ ...x, prob: probs[i] }))
+    .map((x, i) => ({ ...x, prob: probs[i], agreed }))
     .filter((x) => x.record)
     .sort((x, y) => y.prob - x.prob);
 }
@@ -1453,7 +1487,7 @@ export function findContentBox(data, width, height) {
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-async function trimBorders(dataUrl) {
+async function prepareForModel(dataUrl) {
   try {
     const img = await loadImageElement(dataUrl);
     const scale = Math.min(1, 320 / Math.max(img.width, img.height));
@@ -1464,30 +1498,54 @@ async function trimBorders(dataUrl) {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const box = findContentBox(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
     const kept = (box.width * box.height) / (canvas.width * canvas.height);
-    if (kept > 0.93 || box.width < 24 || box.height < 24) return dataUrl;
+    const full = kept > 0.93 || box.width < 24 || box.height < 24;
+    const sx = full ? 0 : box.left / scale;
+    const sy = full ? 0 : box.top / scale;
+    const sw = full ? img.width : Math.min(img.width - sx, box.width / scale);
+    const sh = full ? img.height : Math.min(img.height - sy, box.height / scale);
+    // Küçültme burada yüksek kaliteyle yapılır; model kütüphanesinin tarayıcıdaki
+    // kaba küçültmesi ince ayrıntıları bozup tanımayı zayıflatıyor.
+    const shrink = Math.min(1, 256 / Math.min(sw, sh));
     const out = document.createElement('canvas');
-    out.width = Math.round(box.width / scale);
-    out.height = Math.round(box.height / scale);
-    out.getContext('2d').drawImage(img, box.left / scale, box.top / scale, out.width, out.height, 0, 0, out.width, out.height);
-    return out.toDataURL('image/jpeg', 0.92);
+    out.width = Math.max(1, Math.round(sw * shrink));
+    out.height = Math.max(1, Math.round(sh * shrink));
+    const outCtx = out.getContext('2d');
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
+    outCtx.drawImage(img, sx, sy, sw, sh, 0, 0, out.width, out.height);
+    return out.toDataURL('image/png');
   } catch {
     return dataUrl;
   }
 }
 
+/** Biçim ve doku ayrıntılarını yakalayan ikinci model: genel vektör + bölgelerin ortalaması. */
+async function embedDetails(image, onProgress) {
+  const { processor, model } = await loadDetailModel(onProgress);
+  const { last_hidden_state: hidden } = await model(await processor(image));
+  const [, tokens, dim] = hidden.dims;
+  const mean = new Float32Array(dim);
+  for (let t = 1; t < tokens; t += 1) for (let i = 0; i < dim; i += 1) mean[i] += hidden.data[t * dim + i];
+  return [...l2Normalize(hidden.data.slice(0, dim)), ...l2Normalize(mean)];
+}
+
 async function embedImage(dataUrl, onProgress) {
   const { tf, processor, model } = await loadVisionModel(onProgress);
   onProgress?.('Fotoğraf içeriği yapay zekâ ile inceleniyor...');
-  const image = await tf.RawImage.read(await trimBorders(dataUrl));
+  const image = await tf.RawImage.read(await prepareForModel(dataUrl));
   const { image_embeds: embeds } = await model(await processor(image));
-  lastEmbedding = { dataUrl, vec: l2Normalize(embeds.data) };
-  return lastEmbedding.vec;
+  const detailVec = await embedDetails(image, onProgress).catch((err) => {
+    console.warn('İkinci görsel model kullanılamadı:', err);
+    return null;
+  });
+  lastEmbedding = { dataUrl, vec: l2Normalize(embeds.data), detailVec };
+  return lastEmbedding;
 }
 
 /** Kullanıcı fotoğrafın ilini seçtiğinde yalnızca o ildeki ünlü yerleri sıralar. */
 export async function suggestPlacesInProvince(dataUrl, province, onProgress = null) {
-  const vec = lastEmbedding?.dataUrl === dataUrl ? lastEmbedding.vec : await embedImage(dataUrl, onProgress);
-  const ranked = await recognizeFamousPlace(vec, (rec) => rec.province === province);
+  const { vec, detailVec } = lastEmbedding?.dataUrl === dataUrl ? lastEmbedding : await embedImage(dataUrl, onProgress);
+  const ranked = await recognizeFamousPlace(vec, detailVec, (rec) => rec.province === province);
   return ranked.slice(0, 6).map((c) => ({ title: c.record.title, label: c.record.title, dist: null }));
 }
 
@@ -1922,9 +1980,10 @@ export async function analyzePhotoAutomatically({
   let clipErrorMsg = '';
   let famous = [];
   try {
-    const imageVec = await embedImage(imageDataUrl, onProgress);
+    const { vec: imageVec, detailVec } = await embedImage(imageDataUrl, onProgress);
     famous = await recognizeFamousPlace(
       imageVec,
+      detailVec,
       fix
         ? (rec) => {
             if (!Number.isFinite(rec.lat)) return false;
@@ -1962,7 +2021,7 @@ export async function analyzePhotoAutomatically({
 
     const topFamous = famous[0];
     const famousSure =
-      topFamous && topFamous.prob >= (fix ? FAMOUS_ACCEPT.withLocation : FAMOUS_ACCEPT.withoutLocation);
+      topFamous?.agreed && topFamous.prob >= (fix ? FAMOUS_ACCEPT.withLocation : FAMOUS_ACCEPT.withoutLocation);
 
     // A) Tarihi/doğal olmayan fotoğrafları reddet
     if (

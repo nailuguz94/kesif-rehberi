@@ -6,7 +6,7 @@ Türkiye'deki tarihi yapıları ve doğal güzellikleri fotoğraftan tanıyan, b
 
 - `data/places.json`: Vikipedi'de sayfası olan yerler (ad, kısa açıklama, konum, il).
 - `data/sites.json`: az bilinen yerler (ad, tür, konum, il, ilçe, biliniyorsa kullanım yılları).
-- `data/tanima.bin`, `data/tanima.json`: ünlü yerleri fotoğraftan tanıyan sınıflandırıcı. `Xenova/clip-vit-base-patch16` (q8) görüntü vektörleri üzerinde eğitildi. Model değişirse yeniden eğitilmelidir.
+- `data/tanima.bin`, `data/tanima.json`: ünlü yerleri fotoğraftan tanıyan sınıflandırıcı. `Xenova/clip-vit-base-patch16` ve `Xenova/dinov2-small` (q8) görüntü vektörleri üzerinde eğitildi. Model değişirse yeniden eğitilmelidir.
 - `data/prompts.bin`, `data/prompts.json`: sahne türünü ayırt eden metin vektörleri.
 
 ## Kaynaklar ve lisanslar
